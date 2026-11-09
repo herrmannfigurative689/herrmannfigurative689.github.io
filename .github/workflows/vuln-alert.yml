@@ -135,6 +135,7 @@ jobs:
           DEPLOY_FTP_PASSWORD: ${{ secrets.DEPLOY_FTP_PASSWORD }}
           DEPLOY_FTP_DIR: ${{ secrets.DEPLOY_FTP_DIR }}
           DEPLOY_FTP_TLS: ${{ vars.DEPLOY_FTP_TLS }}
+          DEPLOY_FTP_TLS_NAME: ${{ vars.DEPLOY_FTP_TLS_NAME }}
         run: python -m vuln_alert -c config.yaml --deploy-ftp _site
 
       - name: Upload site for GitHub Pages

@@ -128,7 +128,8 @@ On **Hostinger (hPanel)**:
    | `DEPLOY_FTP_PASSWORD` | secret | its password |
    | `DEPLOY_FTP_DIR` | secret | `/` (the account is already limited to the subdomain folder) |
    | `SITE_URL` | **variable** | `https://watcher.digitalizingworld.com` |
-   | `DEPLOY_FTP_TLS` | variable | `on`; use `insecure` if the run says the certificate doesn't match the host |
+   | `DEPLOY_FTP_TLS` | variable | `on` (encrypted, certificate verified) |
+   | `DEPLOY_FTP_TLS_NAME` | variable | **Hostinger: `hstgr.io`**. Its FTP servers present a `*.hstgr.io` certificate, so it's verified against that name instead of `ftp.yourdomain` |
 
 5. Run the workflow. Once the site is live on your server, turn off GitHub Pages
    (**Settings → Pages → Unpublish site**).

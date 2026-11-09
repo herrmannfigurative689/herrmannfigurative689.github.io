@@ -12,8 +12,9 @@ Settings (environment / GitHub secrets):
                        account is already limited to the subdomain folder)
   DEPLOY_FTP_PORT      default 21
   DEPLOY_FTP_TLS       on (default: encrypted, certificate verified) | insecure (encrypted, certificate
-                       not verified — for hosts whose FTP certificate doesn't match the hostname)
-                       | off (plain FTP; not recommended)
+                       not verified) | off (plain FTP; not recommended)
+  DEPLOY_FTP_TLS_NAME  name the certificate must be valid for, when it isn't the FTP hostname.
+                       Hostinger: hstgr.io (its FTP servers present a *.hstgr.io certificate)
 """
 from __future__ import annotations
 
@@ -33,13 +34,27 @@ log = logging.getLogger(__name__)
 
 
 class _ReusingFTP_TLS(ftplib.FTP_TLS):
-    """Many FTP servers (Pure-FTPd, vsftpd, ProFTPD) require the data connection to reuse the
-    control connection's TLS session; Python's ftplib doesn't do that by default."""
+    """FTP over TLS that
+    - reuses the control connection's TLS session for data connections (required by Pure-FTPd,
+      vsftpd, ProFTPD; Python's ftplib doesn't do it by default), and
+    - can verify the certificate against a different name than the host we connect to
+      (shared hosts like Hostinger present a certificate for their own domain, e.g. *.hstgr.io)."""
+
+    tls_name: Optional[str] = None
+
+    def _name(self) -> str:
+        return self.tls_name or self.host
+
+    def auth(self):
+        resp = self.voidcmd("AUTH TLS")
+        self.sock = self.context.wrap_socket(self.sock, server_hostname=self._name())
+        self.file = self.sock.makefile(mode="r", encoding=self.encoding)
+        return resp
 
     def ntransfercmd(self, cmd, rest=None):
         conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
         if self._prot_p:
-            conn = self.context.wrap_socket(conn, server_hostname=self.host, session=self.sock.session)
+            conn = self.context.wrap_socket(conn, server_hostname=self._name(), session=self.sock.session)
         return conn, size
 
 
@@ -54,6 +69,7 @@ def settings_from_env() -> Optional[dict]:
         "password": env("DEPLOY_FTP_PASSWORD"),
         "dir": env("DEPLOY_FTP_DIR") or "/",
         "tls": (env("DEPLOY_FTP_TLS") or "on").lower(),
+        "tls_name": env("DEPLOY_FTP_TLS_NAME") or None,
     }
 
 
@@ -66,14 +82,15 @@ def _connect(s: dict) -> ftplib.FTP:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
         ftp = _ReusingFTP_TLS(context=ctx)
+        ftp.tls_name = s.get("tls_name")
     ftp.connect(s["host"], s["port"], timeout=60)
     try:
         ftp.login(s["user"], s["password"])
     except ssl.SSLCertVerificationError as e:
         raise RuntimeError(
-            f"The FTP server's TLS certificate doesn't match '{s['host']}' ({e.verify_message}). Use the "
-            "exact FTP hostname your host shows, or set the repository variable DEPLOY_FTP_TLS=insecure "
-            "(still encrypted, certificate not checked).") from None
+            f"The FTP server's TLS certificate isn't valid for '{s.get('tls_name') or s['host']}' "
+            f"({e.verify_message}). Set the repository variable DEPLOY_FTP_TLS_NAME to the name on the "
+            "certificate (Hostinger: hstgr.io), or DEPLOY_FTP_TLS=insecure (encrypted, not verified).") from None
     if s["tls"] != "off":
         ftp.prot_p()  # encrypt file transfers too, not just the login
     ftp.set_pasv(True)
