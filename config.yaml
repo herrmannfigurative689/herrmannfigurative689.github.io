@@ -1,0 +1,110 @@
+# vuln-alert configuration. Secrets go in environment variables / .env, NOT here:
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (comma-separated for several chats),
+#   optional: NVD_API_KEY, GITHUB_TOKEN, X_BEARER_TOKEN, TELEGRAM_THREAD_ID
+
+state_db: data/state.db
+interval_minutes: 15
+first_run: seed            # seed: silently index what exists now, alert only on new items
+max_alerts_per_run: 40     # extra alerts in one run are bundled into a digest message
+prune_filtered_days: 30    # delete filtered-out/seeded items after N days (posted items are kept forever; 0 = keep all)
+
+filters:
+  min_severity: HIGH       # CVEs/advisories >= this get a full alert (CRITICAL/HIGH/MEDIUM/LOW)
+  low_severity_digest: true  # lower/unscored CVEs still arrive, as a compact digest -> nothing missed
+  dedupe_cves: true        # don't re-alert a CVE already alerted from another database
+  watchlist: []            # e.g. [fortinet, cisco, wordpress, openssl, "palo alto", exchange, chrome]
+                           #   matches always get a full alert, flagged with 🎯
+  watchlist_only: false    # true = only alert CVEs/advisories matching the watchlist
+  exclude: []              # keywords that suppress an item entirely
+  news_keywords:           # general news sites: only articles mentioning these (or a CVE ID)
+    - vulnerab
+    - cve-
+    - exploit
+    - zero-day
+    - 0-day
+    - 0day
+    - patch
+    - remote code
+    - rce
+    - flaw
+    - bug
+    - backdoor
+    - security update
+    - advisory
+    - privilege escalation
+    - bypass
+    - injection
+    - overflow
+    - actively exploited
+    - proof-of-concept
+    - poc
+
+sources:
+  # ---------------- CVE / vulnerability databases ----------------
+  - {type: nvd}                     # NIST NVD — every newly published CVE
+  - {type: cisa_kev}                # CISA Known Exploited Vulnerabilities (always alerted)
+  - {type: github}                  # GitHub Advisory Database (OSS packages, all ecosystems)
+  - {type: rss, name: "ZDI Published", url: "https://www.zerodayinitiative.com/rss/published/", kind: advisory}
+  - {type: rss, name: "ZDI Upcoming", url: "https://www.zerodayinitiative.com/rss/upcoming/", kind: advisory}
+  - {type: rss, name: "CERT/CC", url: "https://www.kb.cert.org/vuls/atomfeed/", kind: vendor}
+  - {type: rss, name: "CERT-EU", url: "https://cert.europa.eu/publications/security-advisories-rss", kind: vendor}
+  - {type: rss, name: "NCSC UK", url: "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", kind: news}
+  - {type: rss, name: "cvefeed.io", url: "https://cvefeed.io/rssfeed/latest.xml", kind: news, enabled: false}  # duplicates NVD
+
+  # ---------------- Exploits / disclosure lists ----------------
+  - {type: rss, name: "Exploit-DB", url: "https://www.exploit-db.com/rss.xml", kind: exploit}
+  - {type: rss, name: "Full Disclosure", url: "https://seclists.org/rss/fulldisclosure.rss", kind: exploit}
+  - {type: rss, name: "oss-security", url: "https://seclists.org/rss/oss-sec.rss", kind: vendor}
+
+  # ---------------- Vendor PSIRTs & distro advisories ----------------
+  - {type: rss, name: "Microsoft MSRC", url: "https://api.msrc.microsoft.com/update-guide/rss", kind: vendor}
+  - {type: rss, name: "Cisco PSIRT", url: "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml", kind: vendor}
+  - {type: rss, name: "Fortinet PSIRT", url: "https://filestore.fortinet.com/fortiguard/rss/ir.xml", kind: vendor}
+  - {type: rss, name: "Palo Alto", url: "https://security.paloaltonetworks.com/rss.xml", kind: vendor}
+  - {type: rss, name: "Chrome Releases", url: "https://chromereleases.googleblog.com/feeds/posts/default", kind: news}
+  - {type: rss, name: "Ubuntu USN", url: "https://ubuntu.com/security/notices/rss.xml", kind: vendor}
+  - {type: rss, name: "Debian DSA", url: "https://www.debian.org/security/dsa", kind: vendor}
+  - {type: rss, name: "Wordfence", url: "https://www.wordfence.com/feed/", kind: news}
+
+  # ---------------- Security news ----------------
+  - {type: rss, name: "The Hacker News", url: "https://feeds.feedburner.com/TheHackersNews"}
+  - {type: rss, name: "BleepingComputer", url: "https://www.bleepingcomputer.com/feed/"}
+  - {type: rss, name: "SecurityWeek", url: "https://www.securityweek.com/feed/"}
+  - {type: rss, name: "Help Net Security", url: "https://www.helpnetsecurity.com/feed/"}
+  - {type: rss, name: "Dark Reading", url: "https://www.darkreading.com/rss.xml"}
+  - {type: rss, name: "The Record", url: "https://therecord.media/feed"}
+  - {type: rss, name: "Security Affairs", url: "https://securityaffairs.com/feed"}
+  - {type: rss, name: "Cybersecurity News", url: "https://cybersecuritynews.com/feed/"}
+  - {type: rss, name: "GBHackers", url: "https://gbhackers.com/feed/"}
+  - {type: rss, name: "The Cyber Express", url: "https://thecyberexpress.com/feed/"}
+  - {type: rss, name: "Infosecurity Magazine", url: "https://www.infosecurity-magazine.com/rss/news/"}
+  - {type: rss, name: "Hackread", url: "https://hackread.com/feed/"}
+  - {type: rss, name: "The Register Security", url: "https://www.theregister.com/security/headlines.atom"}
+  - {type: rss, name: "CyberScoop", url: "https://cyberscoop.com/feed/"}
+  - {type: rss, name: "Krebs on Security", url: "https://krebsonsecurity.com/feed/"}
+  - {type: rss, name: "SANS ISC", url: "https://isc.sans.edu/rssfeed_full.xml"}
+
+  # ---------------- Research labs ----------------
+  - {type: rss, name: "Google Project Zero", url: "https://googleprojectzero.blogspot.com/feeds/posts/default"}
+  - {type: rss, name: "Cisco Talos", url: "https://blog.talosintelligence.com/rss/"}
+  - {type: rss, name: "Unit 42", url: "https://unit42.paloaltonetworks.com/feed/"}
+  - {type: rss, name: "watchTowr Labs", url: "https://labs.watchtowr.com/rss/"}
+  - {type: rss, name: "Horizon3.ai", url: "https://www.horizon3.ai/feed/"}
+  - {type: rss, name: "Check Point Research", url: "https://research.checkpoint.com/feed/"}
+  - {type: rss, name: "SentinelLabs", url: "https://www.sentinelone.com/labs/feed/"}
+  - {type: rss, name: "Qualys", url: "https://blog.qualys.com/feed"}
+  - {type: rss, name: "Tenable", url: "https://www.tenable.com/blog/feed"}
+  - {type: rss, name: "Snyk", url: "https://snyk.io/blog/feed/"}
+  - {type: rss, name: "GitHub Security Lab", url: "https://github.blog/tag/github-security-lab/feed/"}
+  - {type: rss, name: "Reddit r/netsec", url: "https://www.reddit.com/r/netsec/.rss", enabled: false}  # often rate-limited (429)
+
+  # ---------------- X (Twitter) — needs X_BEARER_TOKEN on a paid API tier with search ----------------
+  - type: x
+    enabled: false
+    lookback_hours: 24
+    min_likes: 0
+    max_results: 50
+    accounts: [CISAgov, CVEnew, thehackersnews, BleepinComputer, campuscodi, ZDI, watchtowrcyber,
+               Horizon3Attack, SecurityWeek, vxunderground, GossiTheDog, ptswarm, wdormann]
+    queries:
+      - '("actively exploited" OR "zero-day" OR "0day") (CVE OR patch) -is:retweet lang:en'

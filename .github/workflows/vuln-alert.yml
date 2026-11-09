@@ -1,0 +1,53 @@
+name: vuln-alert
+
+on:
+  schedule:
+    # Every 15 min. GitHub may delay scheduled runs by a few minutes; nothing is missed because
+    # every source is read with a 24h–7d lookback and de-duplicated against the database.
+    # PRIVATE repo? Actions minutes are billed per job (rounded up to 1 min): */15 ≈ 2,900 min/month,
+    # above the 2,000 free minutes — use "*/30 * * * *" there. Public repos are free.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: "First run only: post everything in the lookback window instead of silently indexing it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write          # to push the database to the `state` branch
+
+concurrency:
+  group: vuln-alert        # never run two scans at once (they'd fight over the database)
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore database from `state` branch
+        run: scripts/state.sh restore
+
+      - name: Scan sources and post to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}   # higher rate limit for the GitHub Advisory API
+        run: python -m vuln_alert --once -c config.yaml ${{ inputs.backfill && '--backfill' || '' }}
+
+      - name: Save database to `state` branch
+        if: always()           # also after a partial failure: everything already posted is recorded
+        run: scripts/state.sh save

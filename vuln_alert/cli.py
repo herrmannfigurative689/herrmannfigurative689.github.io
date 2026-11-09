@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+import sys
+import time
+
+from .config import load_config, load_dotenv
+from .pipeline import run_once, source_key
+from .store import Store
+from .telegram import Telegram
+
+log = logging.getLogger("vuln_alert")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="vuln-alert", description="Vulnerability alerts to Telegram")
+    ap.add_argument("-c", "--config", default="config.yaml")
+    ap.add_argument("--once", action="store_true", help="run a single scan and exit (for cron)")
+    ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending; don't save state")
+    ap.add_argument("--backfill", action="store_true", help="on first run, send everything in the lookback window instead of seeding")
+    ap.add_argument("--test-telegram", action="store_true", help="send a test message and exit")
+    ap.add_argument("--get-chat-id", action="store_true", help="print chat IDs that recently messaged the bot")
+    ap.add_argument("--list-sources", action="store_true")
+    ap.add_argument("--stats", action="store_true", help="show database statistics")
+    ap.add_argument("--recent", type=int, metavar="N", help="show the N most recently posted items")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    logging.getLogger("urllib3").setLevel(logging.WARNING)  # never log URLs containing the bot token
+
+    load_dotenv()
+    cfg = load_config(args.config)
+    sec = cfg["secrets"]
+
+    if args.list_sources:
+        for s in cfg["sources"]:
+            print(f"[{'x' if s.get('enabled', True) else ' '}] {source_key(s):35s} {s.get('url', '')}")
+        return 0
+
+    if args.stats or args.recent:
+        store = Store(cfg["state_db"])
+        if args.stats:
+            st = store.stats()
+            print(f"items stored : {st['items_total']}")
+            print(f"  by status  : {st['by_status']}")
+            print(f"  by kind    : {st['by_kind']}")
+            print(f"posts        : {st['posts_total']} (last 24h: {st['posts_24h']})")
+            for row in st["top_sources_posted"]:
+                print(f"  {row[0]:28s} {row[1]}")
+        if args.recent:
+            for r in store.recent_posted(args.recent):
+                print(f"{r['posted_at']}  {r['mode']:6s} {(r['severity'] or r['kind']):9s} {r['source'][:18]:18s} {r['title'][:80]}")
+        return 0
+
+    tg = None
+    if not args.dry_run or args.test_telegram or args.get_chat_id:
+        if not sec["telegram_token"]:
+            print("TELEGRAM_BOT_TOKEN is not set (see README)", file=sys.stderr)
+            return 2
+        tg = Telegram(sec["telegram_token"], sec["telegram_chat_ids"], thread_id=sec["telegram_thread_id"])
+
+    if args.get_chat_id:
+        for u in tg.get_updates():
+            msg = u.get("message") or u.get("channel_post") or u.get("my_chat_member") or {}
+            chat = msg.get("chat") or {}
+            if chat:
+                print(f"{chat.get('id')}\t{chat.get('type')}\t{chat.get('title') or chat.get('username') or ''}")
+        return 0
+
+    if tg and not sec["telegram_chat_ids"]:
+        print("TELEGRAM_CHAT_ID is not set (use --get-chat-id)", file=sys.stderr)
+        return 2
+
+    if args.test_telegram:
+        tg.send("✅ <b>vuln-alert</b> is connected. You will receive vulnerability alerts here.")
+        print("sent")
+        return 0
+
+    store = Store(cfg["state_db"])
+    try:
+        return _loop(args, cfg, store, tg)
+    finally:
+        store.close()
+
+
+def _loop(args, cfg, store, tg) -> int:
+    stop = {"flag": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
+
+    first = True
+    while True:
+        started = time.monotonic()
+        try:
+            res = run_once(cfg, store, None if args.dry_run else tg, dry_run=args.dry_run,
+                           force_send=args.backfill and first)
+            log.info("run done: fetched=%d alerts=%d digest=%d dropped=%d seeded=%d errors=%d",
+                     res.fetched, len(res.sent), len(res.digest), res.dropped, res.seeded, len(res.errors))
+            if res.seeded and tg and not args.dry_run:
+                enabled = sum(1 for s in cfg["sources"] if s.get("enabled", True))
+                tg.send(f"🛰 <b>vuln-alert started</b>\nMonitoring {enabled} sources. "
+                        f"Indexed {res.seeded} existing items; you'll be alerted on anything new.")
+            store.prune(int(cfg.get("prune_filtered_days", 0)))
+        except KeyboardInterrupt:
+            return 130
+        except Exception:
+            log.exception("run failed")
+            if args.once:
+                return 1
+        first = False
+        if args.once or stop["flag"]:
+            return 0
+        sleep_for = max(30, cfg["interval_minutes"] * 60 - (time.monotonic() - started))
+        log.info("sleeping %.0fs", sleep_for)
+        try:
+            for _ in range(int(sleep_for)):
+                if stop["flag"]:
+                    return 0
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 130
