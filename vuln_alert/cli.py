@@ -98,6 +98,13 @@ def main(argv: list[str] | None = None) -> int:
         tg = Telegram(sec["telegram_token"], sec["telegram_chat_ids"], thread_id=sec["telegram_thread_id"])
 
     if args.get_chat_id:
+        me = tg._call("getMe", {}).get("result", {})
+        print(f"Bot: @{me.get('username')} ({me.get('first_name')})")
+        hook = tg._call("getWebhookInfo", {}).get("result", {})
+        if hook.get("url"):
+            print("This bot has a webhook set, so Telegram won't return updates here. Remove it with "
+                  "https://api.telegram.org/bot<TOKEN>/deleteWebhook and try again.")
+            return 1
         chats: dict = {}
         for u in tg.get_updates():
             for key in ("message", "channel_post", "edited_channel_post", "my_chat_member", "chat_member"):
