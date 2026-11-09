@@ -1,6 +1,6 @@
 # vuln-alert
 
-Watches **46 vulnerability sources** (CVE databases, CISA KEV, vendor PSIRTs, exploit DBs, security
+Watches **54 vulnerability sources** (CVE databases, CISA KEV, vendor PSIRTs, exploit DBs, security
 news, research labs and optionally X/Twitter). It posts **new** items to Telegram and publishes them
 to a **blog on GitHub Pages**. Every item fetched and every post made is recorded in **MySQL**
 (or SQLite if no MySQL is configured).
@@ -33,12 +33,12 @@ Run `python -m vuln_alert --list-sources` for the full list. Edit `config.yaml` 
 
 - **Databases:** NIST NVD, CISA KEV, GitHub Advisory DB, ZDI (published + upcoming), CERT/CC, CERT-EU, NCSC UK
 - **Exploits / lists:** Exploit-DB, Full Disclosure, oss-security
-- **Vendors / distros:** Microsoft MSRC, Cisco, Fortinet, Palo Alto, Chrome Releases, Ubuntu USN, Debian DSA, Wordfence
+- **Vendors / distros:** Microsoft MSRC, Cisco, Fortinet, Palo Alto, Chrome Releases, Ubuntu USN, Debian DSA, Wordfence, AWS Security Bulletins, Rapid7 Emergent Threats
 - **News:** The Hacker News, BleepingComputer, SecurityWeek, Help Net Security, Dark Reading, The Record,
   Security Affairs, Cybersecurity News, GBHackers, The Cyber Express, Infosecurity Magazine, Hackread,
   The Register, CyberScoop, Krebs, SANS ISC
 - **Research:** Project Zero, Talos, Unit 42, watchTowr, Horizon3.ai, Check Point Research, SentinelLabs,
-  Qualys, Tenable, Snyk, GitHub Security Lab
+  Qualys, Tenable, Snyk, GitHub Security Lab, Aikido, Wiz, Socket, Sysdig, Rescana, Red Hat Security Blog
 - **X (Twitter):** disabled by default. The X API is pay-per-use (each post read is billed), so
   the source has a daily read cap (`max_reads_per_day`, default 100 ≈ $15/month). To turn it on, set
   `enabled: true` and `X_BEARER_TOKEN`.

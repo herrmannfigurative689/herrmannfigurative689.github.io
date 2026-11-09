@@ -1,7 +1,7 @@
 name: vuln-alert
 
 # One pipeline does everything, every 15 minutes:
-#   fetch 46 sources -> database (MySQL, or SQLite on the `state` branch) -> Telegram alerts
+#   fetch 54 sources -> database (MySQL, or SQLite on the `state` branch) -> Telegram alerts
 #   -> rebuild the blog -> publish to GitHub Pages (only when the site actually changed)
 on:
   schedule:

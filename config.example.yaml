@@ -74,6 +74,8 @@ sources:
   - {type: rss, name: "Ubuntu USN", url: "https://ubuntu.com/security/notices/rss.xml", kind: vendor}
   - {type: rss, name: "Debian DSA", url: "https://www.debian.org/security/dsa", kind: vendor}
   - {type: rss, name: "Wordfence", url: "https://www.wordfence.com/feed/", kind: news}
+  - {type: rss, name: "AWS Security Bulletins", url: "https://aws.amazon.com/security/security-bulletins/rss/feed/", kind: vendor}
+  - {type: rss, name: "Rapid7 Emergent Threats", url: "https://www.rapid7.com/blog/tag/emergent-threat-response/rss/", kind: vendor}
 
   # ---------------- Security news ----------------
   - {type: rss, name: "The Hacker News", url: "https://feeds.feedburner.com/TheHackersNews"}
@@ -105,6 +107,12 @@ sources:
   - {type: rss, name: "Tenable", url: "https://www.tenable.com/blog/feed", min_interval_minutes: 60}
   - {type: rss, name: "Snyk", url: "https://snyk.io/blog/feed/", min_interval_minutes: 60}
   - {type: rss, name: "GitHub Security Lab", url: "https://github.blog/tag/github-security-lab/feed/", min_interval_minutes: 60}
+  - {type: rss, name: "Aikido", url: "https://www.aikido.dev/blog/rss.xml", min_interval_minutes: 60}
+  - {type: rss, name: "Wiz", url: "https://www.wiz.io/feed/rss.xml", min_interval_minutes: 60}
+  - {type: rss, name: "Socket", url: "https://socket.dev/api/blog/feed.atom", min_interval_minutes: 60}
+  - {type: rss, name: "Sysdig", url: "https://sysdig.com/feed/", min_interval_minutes: 60}
+  - {type: rss, name: "Rescana", url: "https://www.rescana.com/blog-feed.xml", min_interval_minutes: 60}
+  - {type: rss, name: "Red Hat Security Blog", url: "https://www.redhat.com/en/rss/blog/channel/security", min_interval_minutes: 60}
   - {type: rss, name: "Reddit r/netsec", url: "https://www.reddit.com/r/netsec/.rss", enabled: false}  # often rate-limited (429)
 
   # ---------------- X (Twitter) — needs X_BEARER_TOKEN ----------------
