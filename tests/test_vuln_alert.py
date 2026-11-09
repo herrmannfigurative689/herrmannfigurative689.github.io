@@ -386,3 +386,41 @@ def test_placeholder_values_count_as_unset(monkeypatch, tmp_path):
     assert sec["nvd_api_key"] == "" and mysql_settings_from_env() is None
     monkeypatch.setenv("MYSQL_HOST", "db.example.com"); monkeypatch.setenv("MYSQL_PORT", "CHANGE_ME")
     assert mysql_settings_from_env()["port"] == 3306
+
+
+def test_ftp_deploy_incremental(tmp_path):
+    pytest.importorskip("pyftpdlib")
+    import threading
+    from pyftpdlib.authorizers import DummyAuthorizer
+    from pyftpdlib.handlers import FTPHandler
+    from pyftpdlib.servers import FTPServer
+    from vuln_alert.deploy import deploy
+    root = tmp_path / "server"; (root / "site").mkdir(parents=True)
+    auth = DummyAuthorizer(); auth.add_user("u", "p", str(root), perm="elradfmwMT")
+    handler = type("H", (FTPHandler,), {"authorizer": auth})
+    srv = FTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, kwargs={"timeout": 0.2}, daemon=True).start()
+    try:
+        s = {"host": "127.0.0.1", "port": srv.address[1], "user": "u", "password": "p", "dir": "/site", "tls": "off"}
+        site = tmp_path / "build"; (site / "cve").mkdir(parents=True)
+        def write(files):
+            import hashlib, json as j
+            for p, c in files.items():
+                (site / p).write_text(c)
+            for p in list(site.rglob("*")):
+                if p.is_file() and str(p.relative_to(site)) not in files and p.name not in ("manifest.json", "build.json"):
+                    p.unlink()
+            m = {p: hashlib.sha256(c.encode()).hexdigest() for p, c in files.items()}
+            (site / "build.json").write_text("{}")
+            m["build.json"] = "x"
+            (site / "manifest.json").write_text(j.dumps({"files": m}))
+        write({"index.html": "v1", "cve/A.html": "a", "cve/B.html": "b"})
+        r1 = deploy(site, s)
+        assert r1["uploaded"] == 5 and (root / "site/cve/A.html").read_text() == "a"
+        write({"index.html": "v2", "cve/A.html": "a", "cve/C.html": "c"})       # change, keep, add, delete
+        r2 = deploy(site, s)
+        assert r2 == {**r2, "uploaded": 4, "deleted": 1}
+        assert (root / "site/index.html").read_text() == "v2" and not (root / "site/cve/B.html").exists()
+        assert deploy(site, s)["uploaded"] == 2                                  # nothing changed
+    finally:
+        srv.close_all()

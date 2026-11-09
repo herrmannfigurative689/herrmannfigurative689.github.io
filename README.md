@@ -105,6 +105,39 @@ MariaDB 10.2+.
 Without MySQL secrets, the pipeline falls back to SQLite. The database is stored gzipped on an
 orphan branch called **`state`** (force-pushed as a single commit, so the repo doesn't grow).
 
+### Hosting the website on your own server (e.g. Hostinger)
+
+The pipeline keeps running on GitHub Actions. After each run it uploads the website to your web
+host over **FTPS** (encrypted FTP). It sends only files that changed and deletes removed pages.
+GitHub Pages is then no longer used.
+
+On **Hostinger (hPanel)**:
+1. **Domains → Subdomains:** create `watcher` for `digitalizingworld.com`. Note the folder it
+   uses, e.g. `public_html/watcher`.
+2. **Security → SSL:** make sure `watcher.digitalizingworld.com` has an SSL certificate (Hostinger
+   adds a free one automatically; it can take a few minutes).
+3. **Files → FTP Accounts → Create FTP account:** give it a strong password and set its directory
+   to the subdomain folder from step 1. That way the account can only touch the website, nothing
+   else on your hosting. Note the **FTP hostname/IP** and the **full username** that hPanel shows.
+4. In GitHub, **Settings → Secrets and variables → Actions**:
+
+   | Name | Type | Value |
+   |---|---|---|
+   | `DEPLOY_FTP_HOST` | secret | FTP hostname/IP from step 3 |
+   | `DEPLOY_FTP_USER` | secret | full FTP username from step 3 |
+   | `DEPLOY_FTP_PASSWORD` | secret | its password |
+   | `DEPLOY_FTP_DIR` | secret | `/` (the account is already limited to the subdomain folder) |
+   | `SITE_URL` | **variable** | `https://watcher.digitalizingworld.com` |
+   | `DEPLOY_FTP_TLS` | variable | `on`; use `insecure` if the run says the certificate doesn't match the host |
+
+5. Run the workflow. Once the site is live on your server, turn off GitHub Pages
+   (**Settings → Pages → Unpublish site**).
+
+The upload writes an `.htaccess` that forces HTTPS, adds security headers, sets the 404 page and
+blocks directory listings. **MySQL on Hostinger:** create the database under **Databases → MySQL
+Databases**, then **Remote MySQL** → allow "Any Host". GitHub's servers connect from changing IP
+addresses. Use the MySQL hostname hPanel shows as `MYSQL_HOST`.
+
 ### The blog
 
 Built from the database on every run (`python -m vuln_alert --build-site _site`) and deployed only

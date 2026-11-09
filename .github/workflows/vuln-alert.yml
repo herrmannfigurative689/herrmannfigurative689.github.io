@@ -2,7 +2,8 @@ name: vuln-alert
 
 # One pipeline does everything, every 15 minutes:
 #   fetch 54 sources -> database (MySQL, or SQLite on the `state` branch) -> Telegram alerts
-#   -> rebuild the blog -> publish to GitHub Pages (only when the site actually changed)
+#   -> rebuild the blog -> publish it (only when it changed) to your own server over FTPS
+#      (repo variable SITE_URL set) or to GitHub Pages (SITE_URL unset)
 on:
   schedule:
     # GitHub may delay scheduled runs by a few minutes; nothing is missed because every source is
@@ -36,6 +37,7 @@ jobs:
     timeout-minutes: 25
     outputs:
       deploy: ${{ steps.changed.outputs.deploy }}
+      mode: ${{ steps.site.outputs.mode }}
     env:
       # MySQL is used when MYSQL_HOST is set; otherwise SQLite stored on the `state` branch.
       MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
@@ -61,10 +63,32 @@ jobs:
           backend=$(python -c "from vuln_alert.store import mysql_settings_from_env as m; print('mysql' if m() else 'sqlite')")
           echo "backend=$backend" >> "$GITHUB_OUTPUT"; echo "Database: $backend"
 
+      # Where the website goes: your own server (repo variable SITE_URL, e.g.
+      # https://watcher.digitalizingworld.com, uploaded over FTPS) or GitHub Pages (SITE_URL unset).
+      - name: Where is the website published?
+        id: site
+        run: |
+          if [ -n "$SITE_URL" ]; then
+            echo "mode=server" >> "$GITHUB_OUTPUT"; echo "url=${SITE_URL%/}" >> "$GITHUB_OUTPUT"
+            ftp=$(python -c "from vuln_alert.deploy import settings_from_env as s; print('yes' if s() else 'no')")
+            echo "ftp=$ftp" >> "$GITHUB_OUTPUT"
+            echo "Website: ${SITE_URL%/} (own server, FTP configured: $ftp)"
+          else
+            echo "mode=pages" >> "$GITHUB_OUTPUT"; echo "Website: GitHub Pages"
+          fi
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          DEPLOY_FTP_HOST: ${{ secrets.DEPLOY_FTP_HOST }}
+
       - name: Get GitHub Pages URL
         id: pages
+        if: steps.site.outputs.mode == 'pages'
         uses: actions/configure-pages@v5
         continue-on-error: true   # alerts keep working even before Pages is enabled
+
+      - name: Site address
+        id: base
+        run: echo "url=${{ steps.site.outputs.url || steps.pages.outputs.base_url }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore SQLite database from `state` branch
         if: steps.db.outputs.backend == 'sqlite'
@@ -78,19 +102,19 @@ jobs:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}   # higher rate limit for the GitHub Advisory API
-          SITE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          SITE_BASE_URL: ${{ steps.base.outputs.url }}
         run: python -m vuln_alert --once -c config.yaml ${{ inputs.backfill && '--backfill' || '' }}
 
-      - name: Build blog
-        if: steps.pages.outcome == 'success'
-        run: python -m vuln_alert -c config.yaml --build-site _site --base-url "${{ steps.pages.outputs.base_url }}"
+      - name: Build website
+        if: steps.base.outputs.url != ''
+        run: python -m vuln_alert -c config.yaml --build-site _site --base-url "${{ steps.base.outputs.url }}"
 
       - name: Did the site change?
         id: changed
-        if: steps.pages.outcome == 'success'
+        if: steps.base.outputs.url != ''
         run: |
           new=$(python -c "import json;print(json.load(open('_site/build.json'))['hash'])")
-          live=$(curl -fsSL --retry 2 "${{ steps.pages.outputs.base_url }}/build.json" 2>/dev/null \
+          live=$(curl -fsSL --retry 2 "${{ steps.base.outputs.url }}/build.json?t=$(date +%s)" 2>/dev/null \
                  | python -c "import json,sys;print(json.load(sys.stdin).get('hash',''))" 2>/dev/null || true)
           if [ "$new" != "$live" ] || [ "${{ inputs.force_deploy }}" = "true" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "Site changed -> deploying"
@@ -102,15 +126,26 @@ jobs:
         if: always() && steps.db.outputs.backend == 'sqlite'
         run: scripts/state.sh save
 
-      - name: Upload site
-        if: steps.changed.outputs.deploy == 'true'
+      - name: Upload website to own server (FTPS, only changed files)
+        if: steps.changed.outputs.deploy == 'true' && steps.site.outputs.mode == 'server' && steps.site.outputs.ftp == 'yes'
+        env:
+          DEPLOY_FTP_HOST: ${{ secrets.DEPLOY_FTP_HOST }}
+          DEPLOY_FTP_PORT: ${{ secrets.DEPLOY_FTP_PORT }}
+          DEPLOY_FTP_USER: ${{ secrets.DEPLOY_FTP_USER }}
+          DEPLOY_FTP_PASSWORD: ${{ secrets.DEPLOY_FTP_PASSWORD }}
+          DEPLOY_FTP_DIR: ${{ secrets.DEPLOY_FTP_DIR }}
+          DEPLOY_FTP_TLS: ${{ vars.DEPLOY_FTP_TLS }}
+        run: python -m vuln_alert -c config.yaml --deploy-ftp _site
+
+      - name: Upload site for GitHub Pages
+        if: steps.changed.outputs.deploy == 'true' && steps.site.outputs.mode == 'pages'
         uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 
   deploy:
     needs: run
-    if: needs.run.outputs.deploy == 'true'
+    if: needs.run.outputs.deploy == 'true' && needs.run.outputs.mode == 'pages'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

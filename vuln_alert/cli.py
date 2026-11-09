@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list-sources", action="store_true")
     ap.add_argument("--stats", action="store_true", help="show database statistics")
     ap.add_argument("--build-site", metavar="DIR", help="render the static blog into DIR and exit")
+    ap.add_argument("--deploy-ftp", metavar="DIR", help="upload a built site DIR to the DEPLOY_FTP_* server and exit")
     ap.add_argument("--base-url", help="public URL of the site (default: site.base_url / SITE_BASE_URL)")
     ap.add_argument("--health", action="store_true", help="per-source polling status, failures and 304 counts")
     ap.add_argument("--recent", type=int, metavar="N", help="show the N most recently posted items")
@@ -65,6 +66,11 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             store.close()
         print(json.dumps(res))
+        return 0
+
+    if args.deploy_ftp:
+        from .deploy import deploy
+        print(json.dumps(deploy(args.deploy_ftp, dry_run=args.dry_run)))
         return 0
 
     if args.health:
