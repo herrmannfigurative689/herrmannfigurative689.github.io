@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import row %}
+{% set p = info.primary %}
+{% block title %}{{ info.title }} — {{ site_title }}{% endblock %}
+{% block description %}{{ (p.summary if p else info.cve)|truncate(155) }}{% endblock %}
+{% block ogtype %}article{% endblock %}
+{% block head %}
+<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "TechArticle", "headline": info.title, "datePublished": info.first_seen.isoformat() if info.first_seen else "", "about": info.cve}|tojson }}</script>
+{% endblock %}
+{% block content %}
+<article class="post">
+  <p class="crumbs"><a href="{{ root }}">Latest</a> › CVE</p>
+  <h1>{{ info.title }}</h1>
+  <div class="facts">
+    {% if info.kev %}<span class="badge kev">Actively exploited (CISA KEV)</span>{% endif %}
+    {% if info.severity %}<span class="badge {{ sev_class.get(info.severity, 'none') }}">{{ info.severity|title }}{% if info.score is not none %} · CVSS {{ "%.1f"|format(info.score) }}{% endif %}</span>{% elif not info.kev %}<span class="badge none">Not yet scored</span>{% endif %}
+    <span class="meta">First seen {{ info.first_seen|date("%B %d, %Y") }}</span>
+  </div>
+
+  <h2>Summary</h2>
+  <p>{{ p.summary if p and p.summary else "No description has been published yet." }}</p>
+  {% if info.kev and info.kev.summary != (p.summary if p else "") %}<p class="kevnote"><b>CISA:</b> {{ info.kev.summary }}</p>{% endif %}
+
+  {% if info.products %}
+  <h2>Affected</h2>
+  <ul>{% for prod in info.products %}<li>{{ prod }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <h2>What to do</h2>
+  <ul>
+    {% if info.kev %}<li><b>Patch urgently.</b> This vulnerability is being exploited in the wild. CISA requires US federal agencies to remediate it by a fixed deadline; everyone else should treat it as a priority.</li>{% endif %}
+    {% if info.severity in ("CRITICAL", "HIGH") %}<li>Check whether you run an affected product or version and apply the vendor's update or mitigation.</li>{% endif %}
+    <li>Follow the vendor advisory and the references below for fixed versions and workarounds.</li>
+  </ul>
+
+  <h2>Timeline &amp; sources</h2>
+  <ul class="rows">{% for r in info.items %}<li class="row"><span class="meta">{{ r.when|date("%Y-%m-%d") }}</span> <a href="{{ r.alert.url }}" rel="nofollow noopener">{{ r.alert.source }}: {{ r.alert.title|truncate(110) }}</a></li>{% endfor %}</ul>
+
+  <h2>References</h2>
+  <ul>
+    <li><a href="https://nvd.nist.gov/vuln/detail/{{ info.cve }}" rel="nofollow noopener">NVD — {{ info.cve }}</a></li>
+    <li><a href="https://www.cve.org/CVERecord?id={{ info.cve }}" rel="nofollow noopener">CVE.org record</a></li>
+    {% if info.kev %}<li><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" rel="nofollow noopener">CISA Known Exploited Vulnerabilities catalog</a></li>{% endif %}
+    <li><a href="https://github.com/advisories?query={{ info.cve }}" rel="nofollow noopener">GitHub Advisory Database</a></li>
+  </ul>
+</article>
+{% endblock %}

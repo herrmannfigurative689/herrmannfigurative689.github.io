@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -85,15 +86,34 @@ class FakeTG:
         return [("chat1", len(self.msgs))]
 
 
-@pytest.fixture
-def env(tmp_path, monkeypatch):
+def _make_store(kind, tmp_path):
+    if kind == "sqlite":
+        return Store(tmp_path / "s.db")
+    # MySQL/MariaDB: set VA_TEST_MYSQL=host:port:user:password:database (tables are dropped!)
+    spec = os.environ.get("VA_TEST_MYSQL")
+    if not spec:
+        pytest.skip("VA_TEST_MYSQL not set")
+    host, port, user, pw, db = spec.split(":")
+    import pymysql
+    c = pymysql.connect(host=host, port=int(port), user=user, password=pw, database=db)
+    with c.cursor() as cur:
+        for t in ("posts", "items", "cves", "source_state", "meta"):
+            cur.execute(f"DROP TABLE IF EXISTS {t}")
+    c.close()
+    return Store(mysql={"host": host, "port": int(port), "user": user, "password": pw, "database": db, "ssl": "off"})
+
+
+@pytest.fixture(params=["sqlite", "mysql"])
+def env(request, tmp_path, monkeypatch):
     items = {"nvd": [], "github": []}
     monkeypatch.setitem(sources.FETCHERS, "nvd", lambda *a: list(items["nvd"]))
     monkeypatch.setitem(sources.FETCHERS, "github", lambda *a: list(items["github"]))
     monkeypatch.setattr(pipeline, "FETCHERS", sources.FETCHERS)
     cfg = dict(DEFAULTS, sources=[{"type": "nvd", "min_interval_minutes": 0}, {"type": "github"}],
                secrets={}, filters=_filters())
-    return cfg, Store(tmp_path / "s.db"), items
+    store = _make_store(request.param, tmp_path)
+    yield cfg, store, items
+    store.close()
 
 
 def cve(i, sev="CRITICAL", src="nvd"):
@@ -131,8 +151,7 @@ def test_failed_send_is_retried(env):
     items["nvd"] = [cve(1), cve(2)]
     with pytest.raises(RuntimeError):
         pipeline.run_once(cfg, store, FakeTG(fail=True))
-    row = store.db.execute("SELECT status FROM items WHERE uid='nvd:CVE-2'").fetchone()
-    assert row["status"] == "pending"            # news kept in DB despite failed delivery
+    assert store.item_status("nvd:CVE-2") == "pending"            # news kept in DB despite failed delivery
     tg = FakeTG()
     r = pipeline.run_once(cfg, store, tg)
     assert [a.uid for a in r.sent] == ["nvd:CVE-2"]
@@ -148,7 +167,7 @@ def test_overflow_goes_to_digest_and_archive(env):
     tg = FakeTG()
     r = pipeline.run_once(cfg, store, tg)
     assert len(r.sent) == 2 and len(r.digest) == 4 and len(tg.msgs) == 3
-    q = lambda sql: store.db.execute(sql).fetchone()[0]
+    q = lambda sql: store.scalar(sql)
     assert q("SELECT count(*) FROM items WHERE status='alerted'") == 2
     assert q("SELECT count(*) FROM items WHERE status='digest'") == 4
     assert q("SELECT count(*) FROM posts WHERE mode='digest'") == 4          # one row per item
@@ -291,3 +310,66 @@ def test_x_since_id_and_daily_budget(monkeypatch):
     st["cursor"]["reads"] = 0
     sources.fetch_x(cfg, sources.timedelta(hours=24), {"x_bearer_token": "t"}, st)
     assert calls[0]["since_id"] == "199" and "start_time" not in calls[0]
+
+
+# ------------------------------------------------------------------ blog
+def _seed_site_data(store):
+    t = datetime(2026, 11, 9, 10, 0, tzinfo=timezone.utc)
+    items = [
+        (Alert(uid="nvd:CVE-2026-1", source="NVD", kind="cve", title="CVE-2026-1 — Acme Router", url="https://nvd/1",
+               summary="RCE in Acme", severity="CRITICAL", score=9.8, cves=["CVE-2026-1"], products=["Acme Router"],
+               published=t), "nvd", "alerted"),
+        (Alert(uid="kev:CVE-2026-1", source="CISA KEV", kind="kev", title="CVE-2026-1 — Acme Router RCE",
+               url="https://nvd/1", summary="exploited", severity="CRITICAL", cves=["CVE-2026-1"], published=t),
+         "cisa_kev", "alerted"),
+        (Alert(uid="rss:x:1", source="BleepingComputer", kind="news", title="Hackers exploit Acme <b>router</b> flaw",
+               url="javascript:alert(1)", summary="CVE-2026-1 exploited", cves=["CVE-2026-1"], published=t), "rss:x", "alerted"),
+        (Alert(uid="nvd:CVE-2026-2", source="NVD", kind="cve", title="CVE-2026-2", url="https://nvd/2",
+               severity="LOW", cves=["CVE-2026-2"], published=t), "nvd", "digest"),
+        (Alert(uid="nvd:CVE-2026-3", source="NVD", kind="cve", title="CVE-2026-3", url="https://nvd/3",
+               severity="LOW", cves=["CVE-2026-3"], published=t), "nvd", "dropped"),
+    ]
+    for a, key, status in items:
+        store.save_item(a, key, status)
+    store.commit()
+
+
+def test_build_site(env, tmp_path):
+    from vuln_alert.site import build_site
+    _, store, _ = env
+    _seed_site_data(store)
+    out = tmp_path / "site"
+    r1 = build_site(store, out, base_url="https://u.github.io/repo")
+    cve = (out / "cve/CVE-2026-1.html").read_text()
+    assert "Actively exploited" in cve and "Acme Router" in cve and "BleepingComputer" in cve
+    news = next((out / "news").glob("*.html")).read_text()
+    assert "javascript:" not in news and "&lt;b&gt;router" in news       # sanitised + escaped
+    assert 'href="/repo/cve/CVE-2026-1.html"' in news                    # project-pages base path
+    day = (out / "day/2026-11-09.html").read_text()
+    assert "CVE-2026-2" in day and "CVE-2026-3" not in day              # digest yes, dropped no
+    assert not (out / "cve/CVE-2026-2.html").exists()                  # digest-only CVE: no page
+    for f in ("index.html", "kev.html", "feed.xml", "sitemap.xml", "search.json", "build.json", "assets/style.css"):
+        assert (out / f).exists(), f
+    # blog posts recorded once; identical DB -> identical hash (no needless deploys)
+    assert r1["new_blog_posts"] == 3 and store.was_posted("rss:x:1", "blog")
+    r2 = build_site(store, out, base_url="https://u.github.io/repo")
+    assert r2["new_blog_posts"] == 0 and r2["hash"] == r1["hash"]
+
+
+def test_telegram_alert_links_to_blog():
+    from vuln_alert.site import page_url_for
+    a = Alert(uid="nvd:CVE-2026-1", source="NVD", kind="cve", title="t", url="https://nvd/1", cves=["CVE-2026-1"])
+    u = page_url_for(a, "https://u.github.io/repo")
+    assert u == "https://u.github.io/repo/cve/CVE-2026-1.html"
+    assert 'href="https://u.github.io/repo/cve/CVE-2026-1.html">Blog' in format_alert(a, u)
+
+
+def test_overflowed_alerts_still_get_blog_pages(env, tmp_path):
+    from vuln_alert.site import build_site
+    _, store, _ = env
+    t = datetime(2026, 11, 9, tzinfo=timezone.utc)
+    store.save_item(Alert(uid="nvd:CVE-2026-9", source="NVD", kind="cve", title="CVE-2026-9", url="https://n",
+                          severity="CRITICAL", cves=["CVE-2026-9"], published=t), "nvd", "digest")
+    store.commit()
+    build_site(store, tmp_path / "s", base_url="https://u.github.io/r")
+    assert (tmp_path / "s/cve/CVE-2026-9.html").exists()

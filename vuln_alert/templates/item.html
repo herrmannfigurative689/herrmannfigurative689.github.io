@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge %}
+{% block title %}{{ a.title }} — {{ site_title }}{% endblock %}
+{% block description %}{{ (a.summary or a.title)|truncate(155) }}{% endblock %}
+{% block ogtype %}article{% endblock %}
+{% block head %}
+<script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "NewsArticle", "headline": a.title, "datePublished": r.when.isoformat() if r.when else "", "isBasedOn": a.url}|tojson }}</script>
+{% endblock %}
+{% block content %}
+<article class="post">
+  <p class="crumbs"><a href="{{ root }}">Latest</a> › <a href="{{ root }}news.html">News</a></p>
+  <h1>{{ a.title }}</h1>
+  <div class="facts">{{ badge(r|sevc, a) }} <span class="meta">{{ a.source }} · {{ r.when|date("%B %d, %Y %H:%M") }} UTC</span></div>
+  {% if a.summary %}<blockquote class="excerpt">{{ a.summary }}</blockquote>{% endif %}
+  <p><a class="button" href="{{ a.url }}" rel="noopener">Read the full story at {{ a.source }} →</a></p>
+  {% if related %}
+  <h2>Vulnerabilities mentioned</h2>
+  <ul>{% for c in related %}<li><a href="{{ root }}cve/{{ c.cve }}.html">{{ c.title }}</a>{% if c.kev %} <span class="badge kev">Exploited</span>{% elif c.severity %} <span class="badge {{ c.sev_class }}">{{ c.severity|title }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% elif a.cves %}
+  <h2>Vulnerabilities mentioned</h2>
+  <ul>{% for c in a.cves %}<li><a href="https://nvd.nist.gov/vuln/detail/{{ c }}" rel="nofollow noopener">{{ c }}</a></li>{% endfor %}</ul>
+  {% endif %}
+  {% if a.tags %}<p class="meta">{% for t in a.tags %}#{{ t }} {% endfor %}</p>{% endif %}
+</article>
+{% endblock %}

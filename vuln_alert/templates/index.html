@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card, row %}
+{% block content %}
+<section class="hero">
+  <h1>{{ site_title }}</h1>
+  <p>{{ site_description }}</p>
+</section>
+{% if kev %}
+<section>
+  <h2>🚨 Recently exploited in the wild</h2>
+  <ul class="rows">{% for r in kev %}{{ row(r) }}{% endfor %}</ul>
+  <p><a href="{{ root }}kev.html">All exploited vulnerabilities →</a></p>
+</section>
+{% endif %}
+<section>
+  <h2>Latest</h2>
+  {% for r in items %}{{ card(r) }}{% else %}<p>No posts yet — the first alerts will appear here shortly.</p>{% endfor %}
+</section>
+{% if days %}
+<section>
+  <h2>Daily roundups</h2>
+  <p class="days">{% for d in days %}<a href="{{ root }}day/{{ d }}.html">{{ d }}</a>{% endfor %}</p>
+</section>
+{% endif %}
+{% endblock %}

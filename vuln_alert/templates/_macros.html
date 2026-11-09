@@ -1,0 +1,25 @@
+{% macro badge(cls, a) -%}
+{% if a.kind == "kev" %}<span class="badge kev">Exploited</span>
+{%- elif a.severity and a.kind in ("cve", "advisory") %}<span class="badge {{ cls }}">{{ a.severity|title }}{% if a.score is not none %} {{ "%.1f"|format(a.score) }}{% endif %}</span>
+{%- elif a.kind == "exploit" %}<span class="badge exploit">Exploit</span>
+{%- elif a.kind == "vendor" %}<span class="badge vendor">Advisory</span>
+{%- elif a.kind == "social" %}<span class="badge social">Social</span>
+{%- else %}<span class="badge news">News</span>{% endif %}
+{%- endmacro %}
+
+{% macro card(r, show_summary=true) -%}
+{% set a = r.alert %}
+<article class="card {{ r|sevc }}">
+  <div class="card-head">{{ badge(r|sevc, a) }}
+    <a class="card-title" href="{{ r.href }}">{{ a.title }}</a></div>
+  <div class="meta">{{ a.source }} · <time datetime="{{ r.when.isoformat() if r.when else '' }}">{{ r.when|date("%b %d, %Y %H:%M") }} UTC</time>
+    {% if a.products %} · {{ a.products[:2]|join(", ") }}{% endif %}
+    {% for c in a.cves[:4] %} · {% if c in cve_pages %}<a href="{{ root }}cve/{{ c }}.html">{{ c }}</a>{% else %}<a href="https://nvd.nist.gov/vuln/detail/{{ c }}" rel="nofollow">{{ c }}</a>{% endif %}{% endfor %}</div>
+  {% if show_summary and a.summary %}<p class="summary">{{ a.summary|truncate(260) }}</p>{% endif %}
+</article>
+{%- endmacro %}
+
+{% macro row(r) -%}
+{% set a = r.alert %}
+<li class="row {{ r|sevc }}">{{ badge(r|sevc, a) }} <a href="{{ r.href }}">{{ a.title|truncate(140) }}</a> <span class="meta">{{ a.source }}</span></li>
+{%- endmacro %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Search — {{ site_title }}{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<input id="q" type="search" placeholder="CVE ID, vendor, product, keyword…" autofocus>
+<div class="filters">
+  <label><input type="checkbox" value="kev" checked> Exploited</label>
+  <label><input type="checkbox" value="CRITICAL" checked> Critical</label>
+  <label><input type="checkbox" value="HIGH" checked> High</label>
+  <label><input type="checkbox" value="other" checked> Other</label>
+  <label><input type="checkbox" value="news" checked> News</label>
+</div>
+<p id="count" class="meta"></p>
+<ul id="results" class="rows"></ul>
+<script src="{{ root }}assets/search.js" data-index="{{ root }}search.json"></script>
+{% endblock %}

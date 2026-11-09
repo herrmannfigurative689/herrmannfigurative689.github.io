@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card %}
+{% block title %}{{ heading }} — {{ site_title }}{% endblock %}
+{% block description %}{{ intro }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<p class="lead">{{ intro }}</p>
+{% for r in items %}{{ card(r) }}{% else %}<p>Nothing here yet.</p>{% endfor %}
+{% endblock %}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import signal
 import sys
@@ -24,6 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--get-chat-id", action="store_true", help="print chat IDs that recently messaged the bot")
     ap.add_argument("--list-sources", action="store_true")
     ap.add_argument("--stats", action="store_true", help="show database statistics")
+    ap.add_argument("--build-site", metavar="DIR", help="render the static blog into DIR and exit")
+    ap.add_argument("--base-url", help="public URL of the site (default: site.base_url / SITE_BASE_URL)")
     ap.add_argument("--health", action="store_true", help="per-source polling status, failures and 304 counts")
     ap.add_argument("--recent", type=int, metavar="N", help="show the N most recently posted items")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -42,8 +45,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{'x' if s.get('enabled', True) else ' '}] {source_key(s):35s} {s.get('url', '')}")
         return 0
 
+    if args.build_site:
+        from .site import build_site
+        store = Store.from_env(cfg["state_db"])
+        try:
+            res = build_site(store, args.build_site, base_url=args.base_url or cfg["site"].get("base_url", ""),
+                             site_cfg=cfg["site"], record=not args.dry_run)
+        finally:
+            store.close()
+        print(json.dumps(res))
+        return 0
+
     if args.health:
-        store = Store(cfg["state_db"])
+        store = Store.from_env(cfg["state_db"])
         print(f"{'source':34s} {'last ok':20s} {'fails':5s} {'304s':5s} next retry / last error")
         for r in store.source_health():
             extra = f"{r['next_retry'] or ''} {r['last_error'] or ''}".strip()
@@ -52,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.stats or args.recent:
-        store = Store(cfg["state_db"])
+        store = Store.from_env(cfg["state_db"])
         if args.stats:
             st = store.stats()
             print(f"items stored : {st['items_total']}")
@@ -90,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         print("sent")
         return 0
 
-    store = Store(cfg["state_db"])
+    store = Store.from_env(cfg["state_db"])
     try:
         return _loop(args, cfg, store, tg)
     finally:

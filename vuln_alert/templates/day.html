@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import row %}
+{% block title %}Vulnerability roundup {{ day }} — {{ site_title }}{% endblock %}
+{% block description %}{{ total }} new vulnerabilities, advisories and security news items for {{ day }}.{% endblock %}
+{% block content %}
+<h1>Vulnerability roundup — {{ day }}</h1>
+<p class="lead">{{ total }} items collected on {{ day }} (UTC).</p>
+<nav class="toc">{% for name, items in groups %}<a href="#g{{ loop.index }}">{{ name }} ({{ items|length }})</a>{% endfor %}</nav>
+{% for name, items in groups %}
+<section id="g{{ loop.index }}">
+  <h2>{{ name }} <span class="meta">({{ items|length }})</span></h2>
+  <ul class="rows">{% for r in items %}{{ row(r) }}{% endfor %}</ul>
+</section>
+{% endfor %}
+{% endblock %}

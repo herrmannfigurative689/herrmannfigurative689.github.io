@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>{{ site_title }}</title>
+  <subtitle>{{ site_description }}</subtitle>
+  <link href="{{ base_url }}/feed.xml" rel="self"/>
+  <link href="{{ base_url }}/"/>
+  <id>{{ base_url }}/</id>
+  <updated>{{ updated.isoformat() }}</updated>
+{% for r in items %}
+  <entry>
+    <title>{{ r.alert.title }}</title>
+    <link href="{{ (base_url ~ "/" ~ r.path) if r.path else r.alert.url }}"/>
+    <id>{{ base_url }}/{{ r.path if r.path else r.uid }}</id>
+    <updated>{{ r.when.isoformat() if r.when else updated.isoformat() }}</updated>
+    <summary>{{ r.alert.summary|truncate(400) }}</summary>
+    <author><name>{{ r.alert.source }}</name></author>
+  </entry>
+{% endfor %}
+</feed>

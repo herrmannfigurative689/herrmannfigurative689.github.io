@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Daily roundups — {{ site_title }}{% endblock %}
+{% block content %}
+<h1>Daily roundups</h1>
+<ul class="archive">{% for d, n in days %}<li><a href="{{ root }}day/{{ d }}.html">{{ d }}</a> <span class="meta">{{ n }} items</span></li>{% endfor %}</ul>
+{% endblock %}

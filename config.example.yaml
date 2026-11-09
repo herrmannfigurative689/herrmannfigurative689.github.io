@@ -8,6 +8,13 @@ first_run: seed            # seed: silently index what exists now, alert only on
 max_alerts_per_run: 40     # extra alerts in one run are bundled into a digest message
 prune_filtered_days: 30    # delete filtered-out/seeded items after N days (posted items are kept forever; 0 = keep all)
 
+site:                      # the GitHub Pages blog
+  title: Vulnerability Watch
+  description: New CVEs, actively exploited vulnerabilities and security advisories, collected from 40+ sources.
+  base_url: ""             # filled in automatically on GitHub Actions (or set SITE_BASE_URL)
+  retention_days: 365      # items older than this leave the site (they stay in the database)
+  link_in_telegram: true   # add a "Blog →" link to each Telegram alert
+
 filters:
   min_severity: HIGH       # CVEs/advisories >= this get a full alert (CRITICAL/HIGH/MEDIUM/LOW)
   low_severity_digest: true  # lower/unscored CVEs still arrive, as a compact digest -> nothing missed

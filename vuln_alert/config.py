@@ -20,6 +20,14 @@ DEFAULTS: dict[str, Any] = {
         "exclude": [],            # keywords that suppress an item
         "news_keywords": [],      # news items must contain one of these (empty = send all news)
     },
+    "site": {
+        "title": "Vulnerability Watch",
+        "description": "New CVEs, actively exploited vulnerabilities and security advisories, "
+                       "collected from 40+ sources.",
+        "base_url": "",           # e.g. https://<user>.github.io/<repo>  (or env SITE_BASE_URL)
+        "retention_days": 365,    # items older than this drop off the site (they stay in the DB)
+        "link_in_telegram": True, # add a "Blog →" link to Telegram alerts when base_url is known
+    },
     "sources": [],
 }
 
@@ -48,6 +56,8 @@ def load_config(path: str | Path) -> dict:
         cfg = _merge(DEFAULTS, yaml.safe_load(f) or {})
     tg = cfg.get("telegram") or {}
     chat = os.environ.get("TELEGRAM_CHAT_ID") or tg.get("chat_id") or ""
+    if os.environ.get("SITE_BASE_URL"):
+        cfg["site"]["base_url"] = os.environ["SITE_BASE_URL"].rstrip("/")
     cfg["secrets"] = {
         "telegram_token": os.environ.get("TELEGRAM_BOT_TOKEN") or tg.get("bot_token") or "",
         "telegram_chat_ids": [c.strip() for c in str(chat).split(",") if c.strip()],

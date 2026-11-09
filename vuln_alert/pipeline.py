@@ -13,6 +13,7 @@ from typing import Optional
 
 from .models import SEVERITY_ORDER, Alert
 from .sources import FETCHERS, RateLimited
+from .site import page_url_for
 from .store import Store
 from .telegram import Telegram, format_alert, format_digest
 
@@ -178,6 +179,7 @@ def run_once(cfg: dict, store: Store, tg: Optional[Telegram], *, dry_run: bool =
     every delivered Telegram message is written to `posts`. In dry-run nothing is committed."""
     res = RunResult()
     filters = cfg["filters"]
+    store.ping()
     fetched, states = fetch_all(cfg["sources"], cfg["secrets"], store, res)
 
     to_alert: list[tuple[str, Alert]] = []
@@ -223,7 +225,7 @@ def run_once(cfg: dict, store: Store, tg: Optional[Telegram], *, dry_run: bool =
     for st in states:
         store.save_source_state(st)  # same transaction as the items => no gaps on crash
     if dry_run:
-        store.db.rollback()
+        store.rollback()
     else:
         store.commit()
 
@@ -254,8 +256,10 @@ def run_once(cfg: dict, store: Store, tg: Optional[Telegram], *, dry_run: bool =
         except Exception:
             log.exception("could not deliver health message")
 
+    site = cfg.get("site") or {}
+    blog_base = site.get("base_url") if site.get("link_in_telegram", True) else ""
     for _, a in to_alert:
-        finish([a], "alerted", deliver(format_alert(a)))
+        finish([a], "alerted", deliver(format_alert(a, page_url_for(a, blog_base) if blog_base else None)))
         res.sent.append(a)
 
     if to_digest:

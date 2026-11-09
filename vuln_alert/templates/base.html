@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ site_title }}{% endblock %}</title>
+<meta name="description" content="{% block description %}{{ site_description }}{% endblock %}">
+<link rel="canonical" href="{{ base_url }}/{{ page_path if page_path != 'index.html' else '' }}">
+<link rel="alternate" type="application/atom+xml" title="{{ site_title }}" href="{{ root }}feed.xml">
+<link rel="stylesheet" href="{{ root }}assets/style.css">
+<meta property="og:title" content="{{ self.title() }}">
+<meta property="og:description" content="{{ self.description()|trim }}">
+<meta property="og:type" content="{% block ogtype %}website{% endblock %}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{{ root }}">🛡 {{ site_title }}</a>
+    <nav>
+      <a href="{{ root }}">Latest</a>
+      <a href="{{ root }}kev.html">Exploited</a>
+      <a href="{{ root }}critical.html">Critical</a>
+      <a href="{{ root }}news.html">News</a>
+      <a href="{{ root }}archive.html">Daily</a>
+      <a href="{{ root }}search.html">Search</a>
+      <a href="{{ root }}feed.xml" title="RSS/Atom feed">RSS</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+{% block content %}{% endblock %}
+</main>
+<footer class="wrap foot">
+  <p>Collected automatically from NVD, CISA KEV, GitHub Advisory Database, vendor advisories and security news.
+  Summaries are short excerpts; always follow the link to the original source for full details.
+  CVE descriptions © their CNAs / NVD (public domain); GitHub advisories CC-BY 4.0; CISA KEV CC0.</p>
+</footer>
+</body>
+</html>

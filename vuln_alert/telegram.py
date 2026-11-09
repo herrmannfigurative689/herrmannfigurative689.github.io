@@ -20,7 +20,7 @@ def esc(s: str) -> str:
     return html.escape(s or "", quote=False)
 
 
-def format_alert(a: Alert) -> str:
+def format_alert(a: Alert, blog_url: str | None = None) -> str:
     icon = KIND_ICONS.get(a.kind, "🔔") if a.kind in ("kev", "exploit", "social") else ICONS.get(a.severity or "", KIND_ICONS.get(a.kind, "🔔"))
     head = f"{icon} <b>{esc(a.title)}</b>"
     meta = [f"<i>{esc(a.source)}</i>"]
@@ -41,8 +41,13 @@ def format_alert(a: Alert) -> str:
     if a.summary:
         lines.append("")
         lines.append(esc(a.summary))
-    if a.url:
-        lines.append(f'\n<a href="{html.escape(a.url, quote=True)}">Details →</a>')
+    links = []
+    if a.url.startswith(("http://", "https://")):
+        links.append(f'<a href="{html.escape(a.url, quote=True)}">Details →</a>')
+    if blog_url:
+        links.append(f'<a href="{html.escape(blog_url, quote=True)}">Blog →</a>')
+    if links:
+        lines.append("\n" + "  ·  ".join(links))
     msg = "\n".join(lines)
     if len(msg) > MAX_LEN:
         msg = msg[: MAX_LEN - 20] + "…"
