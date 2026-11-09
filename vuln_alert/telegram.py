@@ -68,22 +68,35 @@ def format_digest(alerts: list[Alert], title: str, with_items: bool = False):
 
 
 class Telegram:
-    def __init__(self, token: str, chat_ids: list[str], *, min_interval: float = 1.1, thread_id: int | None = None):
+    # Telegram Bot FAQ: <= 1 message/second to a single chat, <= 20 messages/minute to a group
+    # (channels/groups have negative ids or @usernames), ~30 messages/second overall.
+    PRIVATE_INTERVAL = 1.05
+    GROUP_INTERVAL = 3.1
+
+    def __init__(self, token: str, chat_ids: list[str], *, thread_id: int | None = None,
+                 private_interval: float | None = None, group_interval: float | None = None):
         self.base = f"https://api.telegram.org/bot{token}"
         self.chat_ids = chat_ids
-        self.min_interval = min_interval  # Telegram: ~1 msg/s per chat, 20/min in groups
         self.thread_id = thread_id
-        self._last = 0.0
+        self.private_interval = self.PRIVATE_INTERVAL if private_interval is None else private_interval
+        self.group_interval = self.GROUP_INTERVAL if group_interval is None else group_interval
+        self._last: dict[str, float] = {}
         self.s = requests.Session()
 
+    def _interval(self, chat: str) -> float:
+        return self.group_interval if str(chat).startswith(("-", "@")) else self.private_interval
+
     def _call(self, method: str, payload: dict, attempts: int = 5) -> dict:
+        chat = str(payload.get("chat_id", ""))
         for i in range(attempts):
-            wait = self.min_interval - (time.monotonic() - self._last)
-            if wait > 0:
-                time.sleep(wait)
+            if chat:
+                wait = self._interval(chat) - (time.monotonic() - self._last.get(chat, 0.0))
+                if wait > 0:
+                    time.sleep(wait)
             try:
                 r = self.s.post(f"{self.base}/{method}", json=payload, timeout=30)
-                self._last = time.monotonic()
+                if chat:
+                    self._last[chat] = time.monotonic()
                 data = r.json()
             except (requests.RequestException, ValueError) as e:
                 log.warning("Telegram %s failed (%s), retry %d", method, type(e).__name__, i + 1)

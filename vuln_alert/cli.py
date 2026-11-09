@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--get-chat-id", action="store_true", help="print chat IDs that recently messaged the bot")
     ap.add_argument("--list-sources", action="store_true")
     ap.add_argument("--stats", action="store_true", help="show database statistics")
+    ap.add_argument("--health", action="store_true", help="per-source polling status, failures and 304 counts")
     ap.add_argument("--recent", type=int, metavar="N", help="show the N most recently posted items")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
@@ -39,6 +40,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_sources:
         for s in cfg["sources"]:
             print(f"[{'x' if s.get('enabled', True) else ' '}] {source_key(s):35s} {s.get('url', '')}")
+        return 0
+
+    if args.health:
+        store = Store(cfg["state_db"])
+        print(f"{'source':34s} {'last ok':20s} {'fails':5s} {'304s':5s} next retry / last error")
+        for r in store.source_health():
+            extra = f"{r['next_retry'] or ''} {r['last_error'] or ''}".strip()
+            print(f"{r['source_key'][:34]:34s} {(r['last_ok'] or 'never')[:19]:20s} {r['fail_count']:<5d} "
+                  f"{r['not_modified']:<5d} {extra[:80]}")
         return 0
 
     if args.stats or args.recent:
@@ -97,8 +107,9 @@ def _loop(args, cfg, store, tg) -> int:
         try:
             res = run_once(cfg, store, None if args.dry_run else tg, dry_run=args.dry_run,
                            force_send=args.backfill and first)
-            log.info("run done: fetched=%d alerts=%d digest=%d dropped=%d seeded=%d errors=%d",
-                     res.fetched, len(res.sent), len(res.digest), res.dropped, res.seeded, len(res.errors))
+            log.info("run done: fetched=%d alerts=%d digest=%d dropped=%d seeded=%d not-modified=%d "
+                     "skipped=%d errors=%d", res.fetched, len(res.sent), len(res.digest), res.dropped,
+                     res.seeded, len(res.not_modified), len(res.skipped), len(res.errors))
             if res.seeded and tg and not args.dry_run:
                 enabled = sum(1 for s in cfg["sources"] if s.get("enabled", True))
                 tg.send(f"🛰 <b>vuln-alert started</b>\nMonitoring {enabled} sources. "

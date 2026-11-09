@@ -59,6 +59,21 @@ CREATE INDEX IF NOT EXISTS posts_uid ON posts(uid);
 CREATE INDEX IF NOT EXISTS posts_channel ON posts(channel, posted_at);
 
 CREATE TABLE IF NOT EXISTS cves (cve TEXT PRIMARY KEY, first_alerted TEXT NOT NULL);
+
+-- per-source polling state: HTTP validators, cursors, schedule and failure backoff
+CREATE TABLE IF NOT EXISTS source_state (
+    source_key    TEXT PRIMARY KEY,
+    last_attempt  TEXT,
+    last_ok       TEXT,
+    etag          TEXT,
+    last_modified TEXT,
+    cursor        TEXT,          -- JSON (e.g. X since_id + daily read counter)
+    fail_count    INTEGER NOT NULL DEFAULT 0,
+    next_retry    TEXT,
+    last_error    TEXT,
+    last_items    INTEGER,
+    not_modified  INTEGER NOT NULL DEFAULT 0   -- count of 304 responses (bandwidth saved)
+);
 """
 
 DONE_STATUSES = ("alerted", "digest", "dropped", "seeded")
@@ -110,6 +125,47 @@ class Store:
 
     def set_status(self, uid: str, status: str) -> None:
         self.db.execute("UPDATE items SET status=?, status_at=? WHERE uid=?", (status, _now(), uid))
+
+    def pending_items(self) -> list[tuple[str, Alert]]:
+        """Items selected for posting whose delivery hasn't succeeded yet."""
+        out = []
+        for r in self.db.execute("SELECT * FROM items WHERE status='pending' ORDER BY first_seen"):
+            pub = datetime.fromisoformat(r["published"]) if r["published"] else None
+            out.append((r["source_key"], Alert(
+                uid=r["uid"], source=r["source"], kind=r["kind"], title=r["title"], url=r["url"] or "",
+                summary=r["summary"] or "", published=pub, score=r["score"], severity=r["severity"],
+                cves=json.loads(r["cves"] or "[]"), products=json.loads(r["products"] or "[]"),
+                tags=json.loads(r["tags"] or "[]"), matched_keywords=json.loads(r["matched"] or "[]"))))
+        return out
+
+    # ---- source polling state ------------------------------------------------
+    def get_source_state(self, key: str) -> dict:
+        r = self.db.execute("SELECT * FROM source_state WHERE source_key=?", (key,)).fetchone()
+        if not r:
+            return {"source_key": key, "fail_count": 0, "not_modified": 0, "cursor": {}}
+        d = dict(r)
+        d["cursor"] = json.loads(d["cursor"] or "{}")
+        return d
+
+    def save_source_state(self, st: dict) -> None:
+        self.db.execute("""
+            INSERT INTO source_state (source_key, last_attempt, last_ok, etag, last_modified, cursor,
+                                      fail_count, next_retry, last_error, last_items, not_modified)
+            VALUES (:source_key, :last_attempt, :last_ok, :etag, :last_modified, :cursor,
+                    :fail_count, :next_retry, :last_error, :last_items, :not_modified)
+            ON CONFLICT(source_key) DO UPDATE SET
+                last_attempt=excluded.last_attempt, last_ok=excluded.last_ok, etag=excluded.etag,
+                last_modified=excluded.last_modified, cursor=excluded.cursor,
+                fail_count=excluded.fail_count, next_retry=excluded.next_retry,
+                last_error=excluded.last_error, last_items=excluded.last_items,
+                not_modified=excluded.not_modified""",
+            {k: st.get(k) for k in ("source_key", "last_attempt", "last_ok", "etag", "last_modified",
+                                    "fail_count", "next_retry", "last_error", "last_items", "not_modified")}
+            | {"cursor": json.dumps(st.get("cursor") or {})})
+
+    def source_health(self) -> list[sqlite3.Row]:
+        return self.db.execute("""SELECT source_key, last_ok, fail_count, next_retry, last_error, not_modified
+                                  FROM source_state ORDER BY fail_count DESC, source_key""").fetchall()
 
     # ---- posts -------------------------------------------------------------
     def record_posts(self, uids: Iterable[str], channel: str, mode: str,

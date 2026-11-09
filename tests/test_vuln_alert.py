@@ -91,7 +91,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setitem(sources.FETCHERS, "nvd", lambda *a: list(items["nvd"]))
     monkeypatch.setitem(sources.FETCHERS, "github", lambda *a: list(items["github"]))
     monkeypatch.setattr(pipeline, "FETCHERS", sources.FETCHERS)
-    cfg = dict(DEFAULTS, sources=[{"type": "nvd"}, {"type": "github"}], secrets={}, filters=_filters())
+    cfg = dict(DEFAULTS, sources=[{"type": "nvd", "min_interval_minutes": 0}, {"type": "github"}],
+               secrets={}, filters=_filters())
     return cfg, Store(tmp_path / "s.db"), items
 
 
@@ -190,3 +191,103 @@ def test_keyword_word_boundaries():
     assert m("dispatch and debug the pocket", kws) == []
     assert m("rce bug fixed in patches", kws) == ["rce", "patch", "bug"]
     assert m("new vulnerabilities in palo alto pan-os; poc released", kws) == ["vulnerab", "poc", "palo alto"]
+
+
+# ------------------------------------------------------------------ rate limiting
+def test_min_interval_skips_source(env):
+    cfg, store, items = env
+    cfg["sources"][0]["min_interval_minutes"] = 120
+    items["nvd"] = [cve(1)]
+    r1 = pipeline.run_once(cfg, store, FakeTG())
+    r2 = pipeline.run_once(cfg, store, FakeTG())
+    assert "nvd" not in r1.skipped and "nvd" in r2.skipped and "github" not in r2.skipped
+
+
+def test_failure_backoff_and_health_message(env, monkeypatch):
+    cfg, store, items = env
+    def boom(*a): raise ConnectionError("down")
+    monkeypatch.setitem(sources.FETCHERS, "github", boom)
+    tg = FakeTG()
+    pipeline.run_once(cfg, store, tg)
+    st = store.get_source_state("github")
+    assert st["fail_count"] == 1 and st["next_retry"]
+    r = pipeline.run_once(cfg, store, tg)
+    assert "github" in r.skipped                     # backing off, not hammering
+    # simulate many failures then recovery
+    st["fail_count"], st["next_retry"] = pipeline.FAIL_NOTIFY_AT - 1, None
+    store.save_source_state(st); store.commit()
+    pipeline.run_once(cfg, store, tg)
+    assert any("Source failing" in m for m in tg.msgs)
+    st = store.get_source_state("github"); st["next_retry"] = None
+    store.save_source_state(st); store.commit()
+    monkeypatch.setitem(sources.FETCHERS, "github", lambda *a: [])
+    pipeline.run_once(cfg, store, tg)
+    assert any("recovered" in m for m in tg.msgs) and store.get_source_state("github")["fail_count"] == 0
+
+
+def test_rate_limited_retry_after_respected(env, monkeypatch):
+    cfg, store, items = env
+    def limited(*a): raise sources.RateLimited("u", 3600)
+    monkeypatch.setitem(sources.FETCHERS, "github", limited)
+    pipeline.run_once(cfg, store, FakeTG())
+    nr = datetime.fromisoformat(store.get_source_state("github")["next_retry"])
+    assert (nr - datetime.now(timezone.utc)).total_seconds() > 3500
+
+
+def test_conditional_get_sends_validators_and_handles_304(monkeypatch):
+    seen = {}
+    class R:
+        def __init__(self, code, headers=None): self.status_code, self.headers = code, headers or {}
+        def raise_for_status(self): pass
+    class S:
+        def get(self, url, timeout, headers, **kw):
+            seen.update(headers)
+            return R(304) if "If-None-Match" in headers else R(200, {"ETag": '"v1"', "Last-Modified": "x"})
+    st = {}
+    assert sources._get(S(), "u", state=st) is not None and st["etag"] == '"v1"'
+    assert sources._get(S(), "u", state=st) is None and st["_not_modified"] and seen["If-None-Match"] == '"v1"'
+
+
+def test_pending_items_retried_even_if_feed_returns_304(env):
+    cfg, store, items = env
+    items["nvd"] = [cve(1)]
+    pipeline.run_once(cfg, store, FakeTG())
+    items["nvd"] = [cve(1), cve(2)]
+    with pytest.raises(RuntimeError):
+        pipeline.run_once(cfg, store, FakeTG(fail=True))
+    items["nvd"] = []                           # feed now "unchanged" -> returns nothing
+    tg = FakeTG()
+    r = pipeline.run_once(cfg, store, tg)
+    assert [a.uid for a in r.sent] == ["nvd:CVE-2"] and store.was_posted("nvd:CVE-2")
+
+
+def test_telegram_pacing_per_chat(monkeypatch):
+    from vuln_alert import telegram
+    sleeps = []
+    monkeypatch.setattr(telegram.time, "sleep", lambda s: sleeps.append(s))
+    class Resp:
+        status_code = 200
+        def json(self): return {"ok": True, "result": {"message_id": 1}}
+    tg = telegram.Telegram("t", ["-100", "42"])
+    tg.s.post = lambda *a, **k: Resp()
+    tg.send("a"); tg.send("b")
+    assert tg._interval("-100") >= 3 and tg._interval("42") <= 1.1   # 20/min groups, 1/s private
+    assert any(s > 2.5 for s in sleeps)
+
+
+def test_x_since_id_and_daily_budget(monkeypatch):
+    calls = []
+    class R:
+        def __init__(self, n): self.n = n
+        def json(self):
+            return {"data": [{"id": str(100 + i), "text": "CVE-2026-1 exploited", "author_id": "1"} for i in range(self.n)],
+                    "includes": {"users": [{"id": "1", "username": "u"}]}, "meta": {"newest_id": "199"}}
+    monkeypatch.setattr(sources, "_get", lambda s, url, params=None, **k: calls.append(dict(params)) or R(params["max_results"]))
+    cfg = {"queries": ["q1", "q2", "q3"], "max_results": 25, "max_reads_per_day": 40}
+    st = {}
+    out = sources.fetch_x(cfg, sources.timedelta(hours=24), {"x_bearer_token": "t"}, st)
+    assert st["cursor"]["reads"] <= 40 and len(calls) == 2 and len(out) == 40   # 25 + 15, third query skipped
+    calls.clear()
+    st["cursor"]["reads"] = 0
+    sources.fetch_x(cfg, sources.timedelta(hours=24), {"x_bearer_token": "t"}, st)
+    assert calls[0]["since_id"] == "199" and "start_time" not in calls[0]

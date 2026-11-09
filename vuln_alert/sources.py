@@ -1,6 +1,7 @@
 """Fetchers for each vulnerability/news source. Each returns a list[Alert]."""
 from __future__ import annotations
 
+import hashlib
 import html
 import logging
 import re
@@ -32,25 +33,57 @@ def _session() -> requests.Session:
     return s
 
 
-def _get(session: requests.Session, url: str, *, retries: int = 3, **kw) -> requests.Response:
-    """GET with simple retry/backoff on network errors, 429 and 5xx."""
+class RateLimited(Exception):
+    """Source asked us to back off for longer than we're willing to sleep inline."""
+
+    def __init__(self, url: str, retry_after: int):
+        super().__init__(f"{url}: rate limited, retry after {retry_after}s")
+        self.retry_after = retry_after
+
+
+MAX_INLINE_WAIT = 60
+
+
+def _get(session: requests.Session, url: str, *, state: Optional[dict] = None, retries: int = 3,
+         **kw) -> Optional[requests.Response]:
+    """GET with retry/backoff on network errors, 429 and 5xx, honouring Retry-After.
+
+    With `state`, sends If-None-Match / If-Modified-Since from the previous fetch and returns
+    None on 304 Not Modified; new validators are written back into `state` on 200.
+    """
+    headers = dict(kw.pop("headers", None) or {})
+    if state is not None:
+        if state.get("etag"):
+            headers["If-None-Match"] = state["etag"]
+        if state.get("last_modified"):
+            headers["If-Modified-Since"] = state["last_modified"]
     last_exc: Optional[Exception] = None
     for attempt in range(retries):
         try:
-            r = session.get(url, timeout=TIMEOUT, **kw)
-            if r.status_code == 429 or r.status_code >= 500:
-                wait = int(r.headers.get("Retry-After", "0") or 0) or (6 * (attempt + 1))
-                log.warning("%s -> HTTP %s, retrying in %ss", url, r.status_code, wait)
-                time.sleep(min(wait, 60))
-                continue
-            r.raise_for_status()
-            return r
+            r = session.get(url, timeout=TIMEOUT, headers=headers, **kw)
         except requests.RequestException as e:
             last_exc = e
             time.sleep(2 ** attempt)
-    if last_exc:
-        raise last_exc
-    raise RuntimeError(f"{url}: giving up after {retries} attempts")
+            continue
+        if r.status_code == 304:
+            if state is not None:
+                state["_not_modified"] = True
+            return None
+        if r.status_code == 429 or r.status_code >= 500:
+            ra = r.headers.get("Retry-After", "")
+            wait = int(ra) if ra.isdigit() else 5 * (attempt + 1)
+            if wait > MAX_INLINE_WAIT:
+                raise RateLimited(url, wait)
+            log.warning("%s -> HTTP %s, retrying in %ss", url.split("?")[0], r.status_code, wait)
+            time.sleep(wait)
+            last_exc = requests.HTTPError(f"HTTP {r.status_code}", response=r)
+            continue
+        r.raise_for_status()
+        if state is not None:
+            state["etag"] = r.headers.get("ETag")
+            state["last_modified"] = r.headers.get("Last-Modified")
+        return r
+    raise last_exc or RuntimeError(f"{url}: giving up after {retries} attempts")
 
 
 def _clean(text: str, limit: int = MAX_SUMMARY) -> str:
@@ -94,7 +127,7 @@ def _nvd_score(metrics: dict[str, Any]) -> Optional[float]:
     return None
 
 
-def fetch_nvd(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
+def fetch_nvd(cfg: dict, lookback: timedelta, secrets: dict, state: dict) -> list[Alert]:
     s = _session()
     if secrets.get("nvd_api_key"):
         s.headers["apiKey"] = secrets["nvd_api_key"]
@@ -107,8 +140,9 @@ def fetch_nvd(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
         "resultsPerPage": 2000,
         "startIndex": 0,
     }
-    # NVD rate limit: 5 req / 30 s without key, 50 with key
-    pause = 0.7 if secrets.get("nvd_api_key") else 6.5
+    # NVD: 5 requests / rolling 30 s without a key, 50 with one; NVD asks for ~6 s between requests.
+    # A 48 h window is normally a single request (2,000 results/page).
+    pause = 1.0 if secrets.get("nvd_api_key") else 6.5
     alerts: list[Alert] = []
     while True:
         data = _get(s, "https://services.nvd.nist.gov/rest/json/cves/2.0", params=params).json()
@@ -151,9 +185,12 @@ def fetch_nvd(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
 
 
 # ------------------------------------------------------------------- CISA KEV
-def fetch_cisa_kev(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
+def fetch_cisa_kev(cfg: dict, lookback: timedelta, secrets: dict, state: dict) -> list[Alert]:
     url = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-    data = _get(_session(), url).json()
+    r = _get(_session(), url, state=state)  # ~1.8 MB; cisa.gov answers 304 when unchanged
+    if r is None:
+        return []
+    data = r.json()
     cutoff = (datetime.now(timezone.utc) - lookback).date()
     alerts = []
     for v in data.get("vulnerabilities", []):
@@ -190,7 +227,7 @@ def fetch_cisa_kev(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]
 GHSA_SEV = {"low": "LOW", "moderate": "MEDIUM", "medium": "MEDIUM", "high": "HIGH", "critical": "CRITICAL"}
 
 
-def fetch_github(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
+def fetch_github(cfg: dict, lookback: timedelta, secrets: dict, state: dict) -> list[Alert]:
     s = _session()
     s.headers["Accept"] = "application/vnd.github+json"
     if secrets.get("github_token"):
@@ -204,9 +241,13 @@ def fetch_github(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
     for _ in range(int(cfg.get("max_pages", 5))):
         if not url:
             break
-        r = _get(s, url, params=params)
+        first = bool(params)
+        r = _get(s, url, params=params, state=state if first else None)
+        if r is None:  # 304: newest page unchanged (free when authenticated)
+            break
         params = {}  # next-link already carries the query
         page = r.json()
+        remaining = r.headers.get("X-RateLimit-Remaining")
         stop = False
         for a in page:
             pub = _parse_dt(a.get("published_at"))
@@ -244,6 +285,9 @@ def fetch_github(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
                 products=pkgs[:5],
             ))
         if stop:
+            break
+        if remaining is not None and int(remaining) < 5:
+            log.warning("GitHub API quota nearly exhausted (%s left); stopping pagination", remaining)
             break
         url = r.links.get("next", {}).get("url")
     return alerts
@@ -298,9 +342,11 @@ def parse_feed(content: bytes) -> list[dict]:
     return entries
 
 
-def fetch_rss(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
+def fetch_rss(cfg: dict, lookback: timedelta, secrets: dict, state: dict) -> list[Alert]:
     name, url = cfg["name"], cfg["url"]
-    r = _get(_session(), url)
+    r = _get(_session(), url, state=state)
+    if r is None:  # 304 Not Modified
+        return []
     cutoff = datetime.now(timezone.utc) - lookback
     alerts = []
     for e in parse_feed(r.content):
@@ -325,8 +371,8 @@ def fetch_rss(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
 
 
 # ------------------------------------------------------------- X (Twitter)
-def fetch_x(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
-    """X API v2 recent search. Requires an X API bearer token on a tier that includes search."""
+def fetch_x(cfg: dict, lookback: timedelta, secrets: dict, state: dict) -> list[Alert]:
+    """X API v2 recent search (pay-per-use: each post returned is billed). Needs X_BEARER_TOKEN."""
     token = secrets.get("x_bearer_token")
     if not token:
         raise RuntimeError("X source enabled but X_BEARER_TOKEN is not set")
@@ -347,17 +393,39 @@ def fetch_x(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
                 chunk = []
         if chunk:
             queries.append(f"({' OR '.join(chunk)}) {terms} -is:retweet")
+    # X bills every post returned (pay-per-use). Only ask for posts newer than the last seen one,
+    # and stop for the day once `max_reads_per_day` posts have been read.
+    cur = state.setdefault("cursor", {})
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if cur.get("day") != today:
+        cur["day"], cur["reads"] = today, 0
+    since_ids: dict = cur.setdefault("since_id", {})
+    budget = int(cfg.get("max_reads_per_day", 100))
     alerts: list[Alert] = []
     for q in queries:
+        left = budget - cur["reads"]
+        if left < 10:  # X's minimum page size is 10
+            log.info("X daily read budget reached (%d posts)", budget)
+            break
+        qkey = hashlib.sha1(q.encode()).hexdigest()[:12]
         params = {
             "query": q,
-            "start_time": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "max_results": int(cfg.get("max_results", 50)),
+            "max_results": max(10, min(int(cfg.get("max_results", 25)), left, 100)),
             "tweet.fields": "created_at,author_id,public_metrics",
             "expansions": "author_id",
             "user.fields": "username",
         }
-        data = _get(s, "https://api.x.com/2/tweets/search/recent", params=params).json()
+        sid = since_ids.get(qkey)
+        if sid and sid.get("at", "") > (datetime.now(timezone.utc) - timedelta(days=6)).isoformat():
+            params["since_id"] = sid["id"]
+        else:
+            params["start_time"] = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+        r = _get(s, "https://api.x.com/2/tweets/search/recent", params=params)
+        data = r.json() if r is not None else {}
+        cur["reads"] += len(data.get("data") or [])
+        newest = (data.get("meta") or {}).get("newest_id")
+        if newest:
+            since_ids[qkey] = {"id": newest, "at": datetime.now(timezone.utc).isoformat()}
         users = {u["id"]: u["username"] for u in data.get("includes", {}).get("users", [])}
         min_likes = int(cfg.get("min_likes", 0))
         for t in data.get("data", []) or []:
@@ -378,7 +446,7 @@ def fetch_x(cfg: dict, lookback: timedelta, secrets: dict) -> list[Alert]:
     return alerts
 
 
-FETCHERS: dict[str, Callable[[dict, timedelta, dict], list[Alert]]] = {
+FETCHERS: dict[str, Callable[[dict, timedelta, dict, dict], list[Alert]]] = {
     "nvd": fetch_nvd,
     "cisa_kev": fetch_cisa_kev,
     "github": fetch_github,

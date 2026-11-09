@@ -33,8 +33,9 @@ Run `python -m vuln_alert --list-sources` for the full list. Edit `config.yaml` 
   The Register, CyberScoop, Krebs, SANS ISC
 - **Research:** Project Zero, Talos, Unit 42, watchTowr, Horizon3.ai, Check Point Research, SentinelLabs,
   Qualys, Tenable, Snyk, GitHub Security Lab
-- **X (Twitter):** disabled by default. It needs an X API bearer token on a paid tier that includes
-  *recent search*; the free tier doesn't. Set `enabled: true` and `X_BEARER_TOKEN`.
+- **X (Twitter):** disabled by default. The X API is pay-per-use (each post read is billed), so
+  the source has a daily read cap (`max_reads_per_day`, default 100 ≈ $15/month). To turn it on, set
+  `enabled: true` and `X_BEARER_TOKEN`.
 
 Adding any RSS/Atom feed is one line:
 ```yaml
@@ -88,6 +89,7 @@ python -m vuln_alert            # loops every interval_minutes (default 15)
 | `items` | Every item ever fetched: source, kind, title, url, summary, severity, score, CVEs, products, tags, published time, and **status** = `alerted` · `digest` · `dropped` (filtered) · `seeded` (existed at first run) · `pending` (to be sent; retried if delivery failed) |
 | `posts` | Every Telegram post: item uid, channel, chat ID, Telegram `message_id`, `alert`/`digest`, time |
 | `cves` | CVE IDs already alerted (cross-source de-dup) |
+| `source_state` | Per-source polling state: ETag/Last-Modified, X cursor and daily read count, last success, failures, next retry |
 
 ```bash
 python -m vuln_alert --stats          # counts by status/kind, posts in the last 24h, top sources
@@ -98,6 +100,27 @@ On GitHub, download it with `git fetch origin state && git show FETCH_HEAD:state
 
 Posted items are kept forever. Filtered-out and seeded items are deleted after `prune_filtered_days`
 (default 30). Keep that value larger than the longest source lookback (7 days for KEV).
+
+## API keys & rate limits
+
+The bot is built to stay well inside every source's limits:
+
+| Source | Key? | Limit | What the bot does |
+|---|---|---|---|
+| **CISA KEV** | **None exists.** The catalog is a free public download (CISA only offers optional email updates via GovDelivery) | — | Conditional request: an unchanged 1.8 MB catalog costs a 304 with no body |
+| **NVD** | Optional, free (`NVD_API_KEY`) | 5 requests / 30 s without a key, 50 with one | Polls every **2 h**, as NVD's best practices recommend. A 48 h window is one request; 6 s pause between pages |
+| **GitHub Advisories** | Uses `GITHUB_TOKEN` automatically in Actions | 60/h unauthenticated · 1,000/h per repo with `GITHUB_TOKEN` | 1–5 requests per run. Conditional requests (a 304 doesn't count against the quota); stops paging when the quota runs low |
+| **RSS/Atom feeds** | — | Unpublished, be polite | Conditional requests (31 of 43 feeds support them). Slow research blogs polled hourly |
+| **X API** | `X_BEARER_TOKEN` | Pay-per-use per post read; 300–450 searches / 15 min | Hourly, `since_id` (only new posts), `max_reads_per_day` spend cap |
+| **Telegram** | Bot token | 1 msg/s per chat, **20 msgs/min per group/channel** | 3.1 s between messages to groups/channels, 1.05 s to private chats; obeys `retry_after` on 429 |
+
+Every source can be tuned with `min_interval_minutes` and `lookback_hours`.
+
+**Errors and backoff:** a failing source is retried after 15 min, then 30, 60, … up to every 6 h.
+A `Retry-After` header is always respected. After 6 consecutive failures you get a ⚠️ message in
+Telegram, and a ✅ message when the source recovers. Lookback windows (24 h – 7 d) are longer than the
+maximum backoff, so a source outage delays alerts but doesn't lose them.
+`python -m vuln_alert --health` shows each source's last success, failure count and 304 count.
 
 ## Tuning (`config.yaml`)
 
