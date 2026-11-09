@@ -66,7 +66,9 @@ Adding any RSS/Atom feed is one line:
    gh auth login                    # GitHub CLI, once: https://cli.github.com
    bash scripts/setup-github.sh     # from the cloned repository folder
    ```
-   Or add them by hand in **Settings → Secrets and variables → Actions → New repository secret:**
+   Or edit them by hand in **Settings → Secrets and variables → Actions**. Any secret whose value is
+   still the placeholder `CHANGE_ME` counts as "not set" (the pipeline skips quietly until the
+   Telegram ones are filled in; MySQL is used only once `MYSQL_HOST` has a real value):
 
    | Secret | |
    |---|---|

@@ -19,12 +19,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from .env import env
 from .models import Alert
 
 DONE_STATUSES = ("alerted", "digest", "dropped", "seeded")
@@ -99,18 +99,18 @@ def item_id(uid: str) -> str:
 
 
 def mysql_settings_from_env() -> Optional[dict]:
-    host = os.environ.get("MYSQL_HOST", "").strip()
+    host = env("MYSQL_HOST")
     if not host:
         return None
     return {
         "host": host,
-        "port": int(os.environ.get("MYSQL_PORT") or 3306),
-        "user": os.environ.get("MYSQL_USER", ""),
-        "password": os.environ.get("MYSQL_PASSWORD", ""),
-        "database": os.environ.get("MYSQL_DATABASE", ""),
+        "port": int(env("MYSQL_PORT") or 3306),
+        "user": env("MYSQL_USER"),
+        "password": env("MYSQL_PASSWORD"),
+        "database": env("MYSQL_DATABASE"),
         # on (default): encrypted, certificate not verified (common on shared hosting)
         # verify: encrypted + verify the server certificate · off: plain TCP
-        "ssl": (os.environ.get("MYSQL_SSL") or "on").lower(),
+        "ssl": env("MYSQL_SSL", "on").lower(),
     }
 
 

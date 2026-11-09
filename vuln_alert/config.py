@@ -6,6 +6,8 @@ from typing import Any
 
 import yaml
 
+from .env import env
+
 DEFAULTS: dict[str, Any] = {
     "state_db": "data/state.db",
     "interval_minutes": 15,
@@ -55,15 +57,16 @@ def load_config(path: str | Path) -> dict:
     with open(path) as f:
         cfg = _merge(DEFAULTS, yaml.safe_load(f) or {})
     tg = cfg.get("telegram") or {}
-    chat = os.environ.get("TELEGRAM_CHAT_ID") or tg.get("chat_id") or ""
-    if os.environ.get("SITE_BASE_URL"):
-        cfg["site"]["base_url"] = os.environ["SITE_BASE_URL"].rstrip("/")
+    chat = env("TELEGRAM_CHAT_ID") or tg.get("chat_id") or ""
+    if env("SITE_BASE_URL"):
+        cfg["site"]["base_url"] = env("SITE_BASE_URL").rstrip("/")
+    thread = env("TELEGRAM_THREAD_ID") or str(tg.get("thread_id") or "")
     cfg["secrets"] = {
-        "telegram_token": os.environ.get("TELEGRAM_BOT_TOKEN") or tg.get("bot_token") or "",
+        "telegram_token": env("TELEGRAM_BOT_TOKEN") or tg.get("bot_token") or "",
         "telegram_chat_ids": [c.strip() for c in str(chat).split(",") if c.strip()],
-        "telegram_thread_id": int(os.environ.get("TELEGRAM_THREAD_ID") or tg.get("thread_id") or 0) or None,
-        "nvd_api_key": os.environ.get("NVD_API_KEY", ""),
-        "github_token": os.environ.get("GITHUB_TOKEN", ""),
-        "x_bearer_token": os.environ.get("X_BEARER_TOKEN", ""),
+        "telegram_thread_id": int(thread) if thread.lstrip("-").isdigit() else None,
+        "nvd_api_key": env("NVD_API_KEY"),
+        "github_token": env("GITHUB_TOKEN"),
+        "x_bearer_token": env("X_BEARER_TOKEN"),
     }
     return cfg

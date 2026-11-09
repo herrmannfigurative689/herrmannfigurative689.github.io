@@ -54,13 +54,20 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Which database?
+        id: db
+        # MySQL when MYSQL_HOST holds a real value; placeholders like CHANGE_ME count as unset
+        run: |
+          backend=$(python -c "from vuln_alert.store import mysql_settings_from_env as m; print('mysql' if m() else 'sqlite')")
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"; echo "Database: $backend"
+
       - name: Get GitHub Pages URL
         id: pages
         uses: actions/configure-pages@v5
         continue-on-error: true   # alerts keep working even before Pages is enabled
 
       - name: Restore SQLite database from `state` branch
-        if: env.MYSQL_HOST == ''
+        if: steps.db.outputs.backend == 'sqlite'
         run: scripts/state.sh restore
 
       - name: Scan sources, store, post to Telegram
@@ -92,7 +99,7 @@ jobs:
           fi
 
       - name: Save SQLite database to `state` branch
-        if: always() && env.MYSQL_HOST == ''
+        if: always() && steps.db.outputs.backend == 'sqlite'
         run: scripts/state.sh save
 
       - name: Upload site

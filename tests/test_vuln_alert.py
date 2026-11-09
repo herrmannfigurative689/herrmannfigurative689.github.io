@@ -373,3 +373,16 @@ def test_overflowed_alerts_still_get_blog_pages(env, tmp_path):
     store.commit()
     build_site(store, tmp_path / "s", base_url="https://u.github.io/r")
     assert (tmp_path / "s/cve/CVE-2026-9.html").exists()
+
+
+def test_placeholder_values_count_as_unset(monkeypatch, tmp_path):
+    from vuln_alert.config import load_config
+    from vuln_alert.store import mysql_settings_from_env
+    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_THREAD_ID", "MYSQL_HOST", "NVD_API_KEY"):
+        monkeypatch.setenv(k, "CHANGE_ME")
+    cfgf = tmp_path / "c.yaml"; cfgf.write_text("sources: []\n")
+    sec = load_config(cfgf)["secrets"]
+    assert sec["telegram_token"] == "" and sec["telegram_chat_ids"] == [] and sec["telegram_thread_id"] is None
+    assert sec["nvd_api_key"] == "" and mysql_settings_from_env() is None
+    monkeypatch.setenv("MYSQL_HOST", "db.example.com"); monkeypatch.setenv("MYSQL_PORT", "CHANGE_ME")
+    assert mysql_settings_from_env()["port"] == 3306
