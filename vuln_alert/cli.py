@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import logging
 import signal
@@ -13,6 +14,16 @@ from .store import Store
 from .telegram import Telegram
 
 log = logging.getLogger("vuln_alert")
+
+
+def _not_configured(msg: str, args) -> int:
+    """Scheduled GitHub runs before the secrets are added: warn and skip instead of failing
+    (and emailing) every 15 minutes. Elsewhere it's an error."""
+    if os.environ.get("GITHUB_ACTIONS") == "true" and args.once:
+        print(f"::warning::vuln-alert not configured yet: {msg}. Add the repository secrets to start.")
+        return 0
+    print(msg, file=sys.stderr)
+    return 2
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,8 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     tg = None
     if not args.dry_run or args.test_telegram or args.get_chat_id:
         if not sec["telegram_token"]:
-            print("TELEGRAM_BOT_TOKEN is not set (see README)", file=sys.stderr)
-            return 2
+            return _not_configured("TELEGRAM_BOT_TOKEN is not set (see README)", args)
         tg = Telegram(sec["telegram_token"], sec["telegram_chat_ids"], thread_id=sec["telegram_thread_id"])
 
     if args.get_chat_id:
@@ -96,8 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if tg and not sec["telegram_chat_ids"]:
-        print("TELEGRAM_CHAT_ID is not set (use --get-chat-id)", file=sys.stderr)
-        return 2
+        return _not_configured("TELEGRAM_CHAT_ID is not set (use --get-chat-id)", args)
 
     if args.test_telegram:
         tg.send("✅ <b>vuln-alert</b> is connected. You will receive vulnerability alerts here.")
