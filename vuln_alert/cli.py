@@ -98,11 +98,19 @@ def main(argv: list[str] | None = None) -> int:
         tg = Telegram(sec["telegram_token"], sec["telegram_chat_ids"], thread_id=sec["telegram_thread_id"])
 
     if args.get_chat_id:
+        chats: dict = {}
         for u in tg.get_updates():
-            msg = u.get("message") or u.get("channel_post") or u.get("my_chat_member") or {}
-            chat = msg.get("chat") or {}
-            if chat:
-                print(f"{chat.get('id')}\t{chat.get('type')}\t{chat.get('title') or chat.get('username') or ''}")
+            for key in ("message", "channel_post", "edited_channel_post", "my_chat_member", "chat_member"):
+                chat = (u.get(key) or {}).get("chat") or {}
+                if chat.get("id") is not None:
+                    chats[chat["id"]] = chat
+        if not chats:
+            print("No chats found. Make the bot an admin of the channel (or add it to the group), post a "
+                  "new message there, then run this again. Telegram keeps updates for 24 hours.")
+            return 1
+        print("chat_id\ttype\ttitle")
+        for cid, c in chats.items():
+            print(f"{cid}\t{c.get('type')}\t{c.get('title') or c.get('username') or c.get('first_name') or ''}")
         return 0
 
     if tg and not sec["telegram_chat_ids"]:
