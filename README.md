@@ -60,7 +60,13 @@ Adding any RSS/Atom feed is one line:
 1. Push this folder to a **public** GitHub repository. (Pages on a private repo needs a paid
    GitHub plan.)
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
-3. **Settings → Secrets and variables → Actions → New repository secret:**
+3. **Add the secrets.** The easiest way is to run the setup script on your own computer. It asks for
+   each value (typed hidden), stores it encrypted in GitHub, enables Pages and starts the first run:
+   ```bash
+   gh auth login                    # GitHub CLI, once: https://cli.github.com
+   bash scripts/setup-github.sh     # from the cloned repository folder
+   ```
+   Or add them by hand in **Settings → Secrets and variables → Actions → New repository secret:**
 
    | Secret | |
    |---|---|
