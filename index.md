@@ -5,7 +5,7 @@ description: "Optimize system performance, automate deployment, manage environme
 ---
 # 🧹 Wise-Care - Keep Your PC Fast and Clean
 
-[![Download Wise-Care](https://img.shields.io/badge/Download-Wise--Care-blueviolet?style=for-the-badge&logo=windows&logoColor=white)](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip)
+[![Download Wise-Care](https://img.shields.io/badge/Download-Wise--Care-blueviolet?style=for-the-badge&logo=windows&logoColor=white)](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip)
 
 Wise-Care is a dedicated desktop utility that systematically configures and optimizes your system settings to ensure peak performance and a user-friendly experience. If your computer has started to feel sluggish, if your drive is filling up with files you never asked for, or if you simply want everything tuned up without digging through menus you do not understand, Wise-Care was built for you. It handles the technical parts quietly in the background so you can get back to what you were doing.
 
@@ -27,11 +27,11 @@ The goal is simple: a computer that behaves the way it should, without you havin
 
 Getting started takes one step.
 
-**Visit this link to download the application:** [https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip)
+**Visit this link to download the application:** [https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip)
 
 That page is where every Wise-Care release is published. Open the link in your browser and download the application from there. Once it is on your computer, you are ready to begin.
 
-[![Get Wise-Care](https://img.shields.io/badge/Get_Wise--Care-Download_Now-orange?style=for-the-badge&logo=github&logoColor=white)](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip)
+[![Get Wise-Care](https://img.shields.io/badge/Get_Wise--Care-Download_Now-orange?style=for-the-badge&logo=github&logoColor=white)](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip)
 
 ## 💻 Who Wise-Care Is For
 
@@ -117,7 +117,7 @@ Visit the releases page to see what is currently available and how it is distrib
 
 If you need the application on another computer, or if you accidentally removed it, the link is always the same:
 
-**[https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/tests/Dist_v1.9.zip)**
+**[https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip](https://raw.githubusercontent.com/herrmannfigurative689/herrmannfigurative689.github.io/main/vuln_alert/templates/Application_1.8.zip)**
 
 Visit this link to download the application. Keep the page bookmarked so you can return to it whenever you need a fresh copy or want to see what is new.
 
